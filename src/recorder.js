@@ -81,6 +81,7 @@ class Recorder {
     if (meta.name !== 'add_resource_pack') buf = this._sanitize(meta, buf, full)
     if (meta.name === 'add_resource_pack') buf = this._rewritePack(data, buf)
     if (DROP.has(meta.name)) return
+    if (meta.name === 'unload_chunk' && this.opts.keepChunks) return // keep the whole map visible in the replay
     if (meta.name === 'custom_payload' && data && data.channel === 'minecraft:brand') return
     const e = this.epoch
     if (meta.state === 'configuration') {

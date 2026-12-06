@@ -4,6 +4,7 @@ const mineflayer = require('mineflayer')
 const { Recorder } = require('./recorder')
 const { Flow } = require('./flow')
 const { startControl } = require('./control')
+const { Camera } = require('./camera')
 
 const cfg = JSON.parse(fs.readFileSync(process.argv[2] || 'config.json', 'utf8'))
 
@@ -16,9 +17,10 @@ const bot = mineflayer.createBot({
 // Attach immediately (sync) so no configuration packet is missed.
 const rec = new Recorder(bot._client, {
   dir: cfg.recordingsDir, serverName: cfg.serverName, version: cfg.version,
-  protocol: require('minecraft-data')(cfg.version).version.version, autoRecord: true
+  protocol: require('minecraft-data')(cfg.version).version.version, autoRecord: true, keepChunks: cfg.keepChunks !== false
 })
 const flow = new Flow(bot)
+const camera = new Camera(bot)
 require('./confphase').install(bot._client, { brand: 'vanilla', log: console.log })
 
 // --- connection diagnostics ---
@@ -46,6 +48,16 @@ const wd = setInterval(() => console.log(`[net] still waiting... state=${c.state
 bot.once('end', () => clearInterval(wd))
 
 bot.on('login', () => console.log('[bot] login'))
+// mineflayer does not know spectator mode and would apply gravity to us.
+const syncPhysics = () => { const spec = bot.game && bot.game.gameMode === 'spectator'; if (bot.physicsEnabled === spec) { bot.physicsEnabled = !spec; console.log('[bot] gamemode', bot.game.gameMode, '-> physics', bot.physicsEnabled ? 'on' : 'off') } }
+bot.on('game', syncPhysics); bot.on('spawn', syncPhysics)
+// remember the match list printed by `/ce game list`
+let matches = []
+bot.on('message', (m) => {
+  const re = /^([0-9a-f-]{36})\s+(\S+)\s+(\S+)\s+地图:\s*(\S+)\s+CT:(\d+)\s+T:(\d+)\s+旁观:(\d+)/
+  const found = m.toString().split('\n').map(l => l.trim().replace(/^\|\s*/, '').match(re)).filter(Boolean)
+  if (found.length) matches = found.map(f => ({ id: f[1], mode: f[2], name: f[3], map: f[4], ct: +f[5], t: +f[6], spec: +f[7] }))
+})
 bot.on('spawn', () => console.log('[bot] spawn at', bot.entity.position, 'gm', bot.game.gameMode))
 bot.on('message', (m) => console.log('[chat]', m.toString()))
 bot.on('kicked', (r) => console.log('[kicked]', JSON.stringify(r)))
@@ -63,6 +75,14 @@ const commands = {
     recording: rec.recording, kept: rec.keep, players: Object.keys(bot.players),
     chunksCached: rec.epoch.chunks.size, configPkts: rec.epoch.config.length
   }),
+  matches: () => matches.map((m, i) => ({ n: i, ...m })),
+  join: (a) => { const m = /^\d+$/.test(a) ? matches[+a] : { id: a }; if (!m) throw new Error('no such match; run `say /ce game list` first'); bot.chat(`/ce game spectate ${m.id}`); return `joining ${m.id}` },
+  roster: () => camera.roster(),
+  entities: () => Object.values(bot.entities).filter(e => e.type === 'player' || e.type === 'other').map(e => ({ id: e.id, type: e.type, name: e.username || e.name, d: Math.round(e.position.distanceTo(bot.entity.position)) })),
+  tp: (a) => camera.tp(a).then(ok => ok ? 'teleported' : 'no teleport (not in this world, or the plugin blocked it)'),
+  fly: (a) => { const [x, y, z, s] = a.split(/\s+/).map(Number); return camera.fly(x, y, z, s || 40) },
+  tour: (a) => a === 'stop' ? camera.stopTour() : camera.tour({ dwellMs: Number(a) || 1200 }),
+  'camera stats': () => camera.stats,
   players: () => Object.values(bot.players).map(p => ({ name: p.username, gm: p.gamemode, ent: !!p.entity })),
   inv: () => bot.currentWindow ? bot.currentWindow.slots.map((s, i) => s && { i, n: s.name, c: s.count, label: s.displayName }).filter(Boolean)
     : bot.inventory.items().map(s => ({ n: s.name, c: s.count })),
