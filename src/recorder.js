@@ -138,6 +138,8 @@ class Recorder {
       this.mark('start:' + label)
       return `keeping current file (recording since the last server switch): ${this.file}`
     }
+    // Server switch in progress: the new file starts with the next config packet; just flag it to be kept.
+    if (this._pendingAuto) return 'server switch in progress; the new file will be kept'
     // Not recording yet (autoRecord off): fall back to mid-stream prefix. World state may be incomplete!
     console.warn('[rec] WARNING: starting mid-stream; boss bars/scoreboards/entities from before now are missing -> ReplayMod may crash')
     this.start(label, false)
