@@ -37,7 +37,9 @@ class Matches extends EventEmitter {
   }
 
   _onMessage (m) {
-    const found = Matches.parse(m.toString())
+    const text = m.toString()
+    if (this.current && Date.now() - this.lastJoinAt < 8000 && /无法加入该对局/.test(text)) { this._left('server refused the join'); return }
+    const found = Matches.parse(text)
     if (!found.length) return
     for (const f of found) this._batch.set(f.id, f)
     clearTimeout(this._bt)
@@ -117,7 +119,7 @@ class Matches extends EventEmitter {
     const l = await this.refresh()
     console.log(`[matches] poll -> ${l.length} match(es), current ${this.current ? this.current.slice(0, 8) : 'none'}`)
     const now = Date.now()
-    const next = this.list.find(m => (this.banned.get(m.id) || 0) < now)
+    const next = this.list.find(m => (this.banned.get(m.id) || 0) < now && m.ct + m.t > 0) // an empty match cannot be spectated
     if (this.auto && !this.current && next && now - this.lastJoinAt > 10000) this.join(next.id)
   }
 

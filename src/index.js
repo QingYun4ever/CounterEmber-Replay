@@ -79,7 +79,7 @@ matches.on('joined', (id) => {
     try { console.log('[rec] ' + rec.begin(m.map || 'match')) } catch (e) { console.warn('[rec] ' + e.message) }
     rec.mark(`join ${m.map || ''} ${m.mode || ''} ${id.slice(0, 8)}`.trim())
   }, 7000)
-  if (autoTour) setTimeout(() => { if (matches.current === id && !camera.tourInfo.running) camera.tour({ dwellMs: tourDwell }) }, 4000)
+  if (autoTour) setTimeout(() => { if (matches.current === id && matches.location === 'match' && !camera.tourInfo.running) camera.tour({ dwellMs: tourDwell }) }, 4000)
 })
 matches.on('left', (why) => {
   camera.stopTour()
