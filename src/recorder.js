@@ -2,10 +2,11 @@
 const fs = require('fs')
 const path = require('path')
 const { McprWriter } = require('./mcpr')
+const { downloadPack } = require('./packs')
 
 // Packets ReplayMod does not want in a replay.
 const DROP = new Set([
-  'keep_alive', 'ping', 'ping_response', 'disconnect', 'resource_pack_send', 'add_resource_pack',
+  'keep_alive', 'ping', 'ping_response', 'disconnect', 'resource_pack_send',
   'remove_resource_pack', 'cookie_request', 'store_cookie', 'transfer', 'custom_report_details',
   'server_links', 'login_play', 'common_ping',
   // ReplayMod's own recordings never contain these (verified against a real 2.6.23 recording):
@@ -31,14 +32,15 @@ class Recorder {
   }
 
   _freshEpoch () {
-    return { config: [], login: null, chunks: new Map(), extra: [] }
+    return { config: [], login: null, chunks: new Map(), extra: [], packs: [] }
   }
 
   _onConfigStart () {
     // New server / transfer: stale world state must not be replayed as a prefix.
+    const old = this.epoch
     this.epoch = this._freshEpoch()
     // Server switch: seal the current file (discarded unless kept) and begin a fresh, complete one.
-    if (this.writer) this._seal().catch(console.error)
+    if (this.writer) this._seal(old.packs).catch(console.error)
     if (this.want || this.opts.autoRecord) this._pendingAuto = true
   }
 
@@ -49,6 +51,7 @@ class Recorder {
     // login -> configuration on it. Keep the connection's one and prepend it to each file.
     if (meta.state === 'login' && meta.name === 'success') { this.loginSuccess = buf; return }
     if (meta.state !== 'configuration' && meta.state !== 'play') return
+    if (meta.name === 'add_resource_pack') buf = this._rewritePack(data, buf)
     if (DROP.has(meta.name)) return
     if (meta.name === 'custom_payload' && data && data.channel === 'minecraft:brand') return
     const e = this.epoch
@@ -64,6 +67,25 @@ class Recorder {
       }
     }
     if (this.writer) this.writer.write(Date.now() - this.t0, buf)
+  }
+
+  // ReplayMod style: point the pack at replay://<requestId> (hash empty) and ship the pack inside the .mcpr.
+  _rewritePack (data, buf) {
+    const e = this.epoch
+    const requestId = e.packs.length
+    const rec = { requestId, url: data.url, promise: null }
+    rec.promise = downloadPack(data.url, this.opts.packCacheDir || '.cache/packs')
+      .then((m) => { rec.result = m; if (data.hash && data.hash.toLowerCase() !== m.sha1) console.warn(`[pack] sha1 differs from server hash (${data.hash} vs ${m.sha1})`); console.log(`[pack] ${requestId} downloaded ${m.sha1} ${(m.size / 1048576).toFixed(1)}MB`); return m })
+      .catch((err) => { console.warn(`[pack] ${requestId} download failed: ${err.message}`); return null })
+    e.packs.push(rec)
+    const vi = (b, o) => { let v = 0; let sh = 0; let k = o; for (;;) { const c = b[k++]; v |= (c & 0x7f) << sh; sh += 7; if (!(c & 0x80)) return [v, k] } }
+    const [, afterId] = vi(buf, 0)
+    const uuid = buf.subarray(afterId, afterId + 16)
+    const [ul, p1] = vi(buf, afterId + 16)
+    const [hl, p2] = vi(buf, p1 + ul)
+    const rest = buf.subarray(p2 + hl)
+    const url = Buffer.from('replay://' + requestId)
+    return Buffer.concat([buf.subarray(0, afterId), uuid, Buffer.from([url.length]), url, Buffer.from([0]), rest])
   }
 
   // withLiveConfig=true: config packets are arriving right now, so they are written live, not as prefix.
@@ -128,16 +150,20 @@ class Recorder {
     this.want = false
     this._pendingAuto = false
     this.keep = true
-    return this._seal()
+    return this._seal(this.epoch.packs)
   }
 
-  async _seal () {
+  async _seal (packs = []) {
     if (!this.writer) return null
     this.part++
     const w = this.writer
     this.writer = null
     const keep = this.keep
     this.keep = false
+    for (const rec of packs) {
+      const m = await rec.promise
+      if (m) w.addResourcePack(rec.requestId, m.sha1, m.file)
+    }
     const f = await w.finish()
     if (!keep) { fs.unlink(f, () => {}); console.log('[rec] discarded temporary', path.basename(f)); return null }
     console.log('[rec] saved', f, `(${w.count} packets, ${(w.lastTime / 1000).toFixed(1)}s)`)

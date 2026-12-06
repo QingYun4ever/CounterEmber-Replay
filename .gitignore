@@ -3,3 +3,4 @@ recordings/
 .auth/
 config.json
 *.part
+.cache/

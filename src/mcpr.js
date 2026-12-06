@@ -3,6 +3,7 @@
 // recording.tmcpr = repeated [int32BE timeMs][int32BE len][packetId varint + payload]
 const fs = require('fs')
 const path = require('path')
+const zlib = require('zlib')
 const yazl = require('yazl')
 
 class McprWriter {
@@ -14,6 +15,14 @@ class McprWriter {
     this.out = fs.createWriteStream(this.tmp)
     this.lastTime = 0
     this.count = 0
+    this.crc = 0
+    this.files = [] // extra { name, file } entries (resource packs)
+    this.packIndex = {}
+  }
+
+  addResourcePack (requestId, sha1, file) {
+    this.packIndex[requestId] = sha1
+    if (!this.files.some(f => f.name === `resourcepack/${sha1}.zip`)) this.files.push({ name: `resourcepack/${sha1}.zip`, file })
   }
 
   write (timeMs, buf) {
@@ -24,6 +33,7 @@ class McprWriter {
     h.writeInt32BE(buf.length, 4)
     this.out.write(h)
     this.out.write(buf)
+    this.crc = zlib.crc32(buf, zlib.crc32(h, this.crc))
     this.count++
   }
 
@@ -33,6 +43,13 @@ class McprWriter {
         const meta = { ...this.meta, duration: this.lastTime }
         const zip = new yazl.ZipFile()
         zip.addFile(this.tmp, 'recording.tmcpr')
+        zip.addBuffer(Buffer.from(String(this.crc >>> 0)), 'recording.tmcpr.crc32')
+        zip.addBuffer(Buffer.from('{"requiredMods":[]}'), 'mods.json')
+        zip.addBuffer(Buffer.from('[]'), 'markers.json')
+        if (this.files.length) {
+          zip.addBuffer(Buffer.from(JSON.stringify(this.packIndex)), 'resourcepack/index.json')
+          for (const f of this.files) zip.addFile(f.file, f.name, { compress: false }) // packs are zips already
+        }
         zip.addBuffer(Buffer.from(JSON.stringify(meta)), 'metaData.json')
         fs.mkdirSync(path.dirname(this.file), { recursive: true })
         const w = fs.createWriteStream(this.file)
