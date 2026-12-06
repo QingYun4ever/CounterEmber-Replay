@@ -67,6 +67,8 @@ bot.on('game', syncPhysics); bot.on('spawn', syncPhysics)
 bot.once('login', () => { if (cfg.autoFlow === true && cfg.flow && cfg.flow.length) flow.run(cfg.flow).catch(e => console.warn('[flow] ' + e.message)) })
 bot.on('login', () => { if (mcfg.autoPoll !== false) matches.pollSoon(mcfg.pollDelayMs || 20000) })
 matches.on('joined', (id) => {
+  // joining a match = this file is worth keeping
+  try { console.log('[rec] ' + rec.begin((matches.list.find(m => m.id === id) || {}).map || 'match')) } catch (e) { console.warn('[rec] ' + e.message) }
   camera.resetCooldowns()
   if (autoTour) setTimeout(() => { if (matches.current === id && !camera.tourInfo.running) camera.tour({ dwellMs: tourDwell }) }, 4000)
 })

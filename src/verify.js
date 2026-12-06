@@ -25,7 +25,8 @@ function install (client, { traceSeconds = 25 } = {}) {
     if (!name) return
     client.write('name_item', { name })
     echoed++
-    console.log(`[verify] anvil challenge #${echoed}: echoed name '${name}'`)
+    if (echoed === 1) console.log('[verify] anvil challenge seen: answering with name_item like the vanilla client')
+    console.log(`[net] verify: anvil name echoed #${echoed} '${name}'`)
   })
 
   // Debug trace of the whole verification phase (goes to the log file, hidden in the terminal).
