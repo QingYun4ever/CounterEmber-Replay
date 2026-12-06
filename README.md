@@ -1,6 +1,6 @@
 # CounterEmber-Replay
 
-Headless Minecraft 1.21.11 client that records a server match into a ReplayMod `.mcpr` file.
+Headless Minecraft 1.21.4 client that records a server match into a ReplayMod `.mcpr` file.
 
 ## Use
 ```

@@ -1,7 +1,7 @@
 {
   "host": "play.example.net",
   "port": 25565,
-  "version": "1.21.11",
+  "version": "1.21.4",
   "username": "your-ms-account@example.com",
   "profilesFolder": "./.auth",
   "serverName": "example",
