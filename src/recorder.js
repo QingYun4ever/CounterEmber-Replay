@@ -18,6 +18,9 @@ class Recorder {
     this.t0 = 0
     this.epoch = this._freshEpoch()
     this.markers = []
+    this.want = false
+    this.part = 0
+    this.label = 'rec'
     client.on('packet', (data, meta, buf) => this._onPacket(data, meta, buf))
     client.on('state', (n) => { if (n === 'configuration') this._onConfigStart() })
   }
@@ -29,8 +32,9 @@ class Recorder {
   _onConfigStart () {
     // New server / transfer: stale world state must not be replayed as a prefix.
     this.epoch = this._freshEpoch()
-    if (this.writer && !this.opts.keepAcrossEpochs) this.stop().catch(console.error)
-    if (this.opts.autoRecord && !this.writer) this._pendingAuto = true
+    // Server switch: seal the current file; if recording is wanted, continue in a new file.
+    if (this.writer) this._seal().catch(console.error)
+    if (this.want || this.opts.autoRecord) this._pendingAuto = true
   }
 
   get recording () { return !!this.writer }
@@ -41,7 +45,7 @@ class Recorder {
     const e = this.epoch
     if (meta.state === 'configuration') {
       e.config.push(buf)
-      if (this._pendingAuto) { this._pendingAuto = false; this.start('auto', true); return }
+      if (this._pendingAuto) { this._pendingAuto = false; this.start(this.label, true); return }
     } else {
       switch (meta.name) {
         case 'login': e.login = buf; e.chunks.clear(); break
@@ -55,9 +59,11 @@ class Recorder {
 
   // withLiveConfig=true: config packets are arriving right now, so they are written live, not as prefix.
   start (label = 'rec', live = false) {
+    this.want = true
+    this.label = label
     if (this.writer) return null
     const stamp = new Date().toISOString().replace(/[:.]/g, '-')
-    const file = path.join(this.opts.dir, `${stamp}_${label}.mcpr`)
+    const file = path.join(this.opts.dir, `${stamp}_${label}${this.part ? '_p' + this.part : ''}.mcpr`)
     this.writer = new McprWriter(file, {
       singleplayer: false,
       serverName: this.opts.serverName,
@@ -91,7 +97,14 @@ class Recorder {
   mark (name) { this.markers.push({ t: Date.now() - this.t0, name }); return this.markers.length }
 
   async stop () {
+    this.want = false
+    this._pendingAuto = false
+    return this._seal()
+  }
+
+  async _seal () {
     if (!this.writer) return null
+    this.part++
     const w = this.writer
     this.writer = null
     const f = await w.finish()

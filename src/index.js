@@ -16,7 +16,7 @@ const bot = mineflayer.createBot({
 // Attach immediately (sync) so no configuration packet is missed.
 const rec = new Recorder(bot._client, {
   dir: cfg.recordingsDir, serverName: cfg.serverName, version: cfg.version,
-  protocol: bot._client.protocolVersion, autoRecord: cfg.autoRecord
+  protocol: require('minecraft-data')(cfg.version).version.version, autoRecord: cfg.autoRecord
 })
 const flow = new Flow(bot)
 require('./confphase').install(bot._client, { brand: 'vanilla', log: console.log })
@@ -43,7 +43,7 @@ c.on('error', (e) => console.log('[net] client error:', e && e.message))
 const wd = setInterval(() => console.log(`[net] still waiting... state=${c.state} packets=${pkts}`), 10000)
 bot.once('end', () => clearInterval(wd))
 
-bot.on('login', () => console.log('[bot] login, protocol', bot._client.protocolVersion))
+bot.on('login', () => console.log('[bot] login'))
 bot.on('spawn', () => console.log('[bot] spawn at', bot.entity.position, 'gm', bot.game.gameMode))
 bot.on('message', (m) => console.log('[chat]', m.toString()))
 bot.on('kicked', (r) => console.log('[kicked]', JSON.stringify(r)))
@@ -54,7 +54,7 @@ const commands = {
   say: (a) => bot.chat(a),
   flow: () => flow.run(cfg.flow || []),
   'rec start': (a) => rec.start(a || 'rec') || 'already recording',
-  'rec stop': () => rec.stop(),
+  'rec stop': async () => (await rec.stop()) || 'not recording',
   'rec mark': (a) => rec.mark(a),
   status: () => ({
     pos: bot.entity?.position, gm: bot.game?.gameMode, dim: bot.game?.dimension,
