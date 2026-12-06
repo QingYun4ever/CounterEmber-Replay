@@ -19,7 +19,7 @@ const bot = mineflayer.createBot({
   host: cfg.host, port: cfg.port, version: cfg.version, username: cfg.username,
   auth: 'microsoft', profilesFolder: cfg.profilesFolder,
   onMsaCode: (c) => console.log(`[auth] open ${c.verification_uri} and enter code ${c.user_code}`),
-  brand: 'vanilla', viewDistance: cfg.viewDistance || 32, connectTimeout: 20000, hideErrors: false
+  brand: 'vanilla', viewDistance: cfg.viewDistance || 32, connectTimeout: 20000, checkTimeoutInterval: 120000, hideErrors: false
 })
 // Attach immediately (sync) so no configuration packet is missed.
 const rec = new Recorder(bot._client, {
