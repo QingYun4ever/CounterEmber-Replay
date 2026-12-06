@@ -11,7 +11,7 @@ const bot = mineflayer.createBot({
   host: cfg.host, port: cfg.port, version: cfg.version, username: cfg.username,
   auth: 'microsoft', profilesFolder: cfg.profilesFolder,
   onMsaCode: (c) => console.log(`[auth] open ${c.verification_uri} and enter code ${c.user_code}`),
-  brand: 'vanilla', viewDistance: 'far'
+  brand: 'vanilla', viewDistance: 'far', connectTimeout: 20000, hideErrors: false
 })
 // Attach immediately (sync) so no configuration packet is missed.
 const rec = new Recorder(bot._client, {
@@ -19,6 +19,19 @@ const rec = new Recorder(bot._client, {
   protocol: bot._client.protocolVersion, autoRecord: cfg.autoRecord
 })
 const flow = new Flow(bot)
+
+// --- connection diagnostics ---
+console.log(`[net] connecting ${cfg.host}:${cfg.port || 25565} as ${cfg.username} (v${cfg.version})`)
+const c = bot._client
+let pkts = 0
+c.on('connect', () => console.log('[net] TCP connected'))
+c.on('state', (n, o) => console.log(`[net] state ${o} -> ${n}`))
+c.on('session', () => console.log('[net] session ok (auth done)'))
+c.on('packet', () => { pkts++ })
+c.on('end', (r) => console.log('[net] client end:', r))
+c.on('error', (e) => console.log('[net] client error:', e && e.message))
+const wd = setInterval(() => console.log(`[net] still waiting... state=${c.state} packets=${pkts}`), 10000)
+bot.once('end', () => clearInterval(wd))
 
 bot.on('login', () => console.log('[bot] login, protocol', bot._client.protocolVersion))
 bot.on('spawn', () => console.log('[bot] spawn at', bot.entity.position, 'gm', bot.game.gameMode))
