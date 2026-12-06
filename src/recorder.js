@@ -40,6 +40,9 @@ class Recorder {
   get recording () { return !!this.writer }
 
   _onPacket (data, meta, buf) {
+    // ReplayMod needs LoginSuccess as the first packet of every file: it switches its decoder
+    // login -> configuration on it. Keep the connection's one and prepend it to each file.
+    if (meta.state === 'login' && meta.name === 'success') { this.loginSuccess = buf; return }
     if (meta.state !== 'configuration' && meta.state !== 'play') return
     if (DROP.has(meta.name)) return
     const e = this.epoch
@@ -78,6 +81,8 @@ class Recorder {
       players: []
     })
     this.t0 = Date.now()
+    if (this.loginSuccess) this.writer.write(0, this.loginSuccess)
+    else console.warn('[rec] WARNING: no LoginSuccess captured; ReplayMod will not decode this file')
     if (!live) {
       // Prefix: everything a viewer needs to reconstruct the current world.
       const e = this.epoch
