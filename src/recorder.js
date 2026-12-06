@@ -3,6 +3,7 @@ const fs = require('fs')
 const path = require('path')
 const { McprWriter } = require('./mcpr')
 const { downloadPack } = require('./packs')
+const { BossBars } = require('./bossbar')
 const { createDeserializer } = require('minecraft-protocol/src/transforms/serializer')
 
 // Large packets we do not re-validate (decoding them twice is wasteful and they are well-formed).
@@ -38,7 +39,7 @@ class Recorder {
   }
 
   _freshEpoch () {
-    return { config: [], login: null, chunks: new Map(), extra: [], packs: [] }
+    return { config: [], login: null, chunks: new Map(), extra: [], packs: [], bars: new BossBars(this.opts.version) }
   }
 
   _onConfigStart () {
@@ -89,7 +90,8 @@ class Recorder {
       if (this._pendingAuto) { this._pendingAuto = false; this.start(this.label, true); return }
     } else {
       switch (meta.name) {
-        case 'login': e.login = buf; e.chunks.clear(); break
+        case 'login': e.login = buf; e.chunks.clear(); e.bars.clear(); break
+        case 'boss_bar': e.bars.apply(data); break
         case 'respawn': e.chunks.clear(); e.extra = [buf]; break
         case 'map_chunk': e.chunks.set(data.x + ',' + data.z, buf); break
         case 'unload_chunk': e.chunks.delete(data.chunkX + ',' + data.chunkZ); break
@@ -145,6 +147,7 @@ class Recorder {
       for (const b of e.config) this.writer.write(0, b)
       if (e.login) this.writer.write(0, e.login)
       for (const b of e.extra) this.writer.write(0, b)
+      for (const b of e.bars.snapshot()) this.writer.write(0, b) // else ReplayMod NPEs on the first boss bar update
       for (const b of e.chunks.values()) this.writer.write(0, b)
     } else {
       // config packet that triggered us was already pushed to epoch.config; write it.
