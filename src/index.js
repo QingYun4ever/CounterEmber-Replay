@@ -86,6 +86,7 @@ const commands = {
   'rec stop': async () => (await rec.stop()) || 'not recording',
   'rec mark': (a) => rec.mark(a),
   status: () => ({
+    location: matches.location, match: matches.current,
     pos: bot.entity?.position, gm: bot.game?.gameMode, dim: bot.game?.dimension,
     recording: rec.recording, kept: rec.keep, players: Object.keys(bot.players),
     chunksCached: rec.epoch.chunks.size, configPkts: rec.epoch.config.length
@@ -126,7 +127,7 @@ const getState = () => ({
   now: Date.now(), uptimeMs: Date.now() - startedAt, host: cfg.host, username: bot.username,
   bot: { state: bot._client.state, gm: bot.game?.gameMode || null, dim: bot.game?.dimension || null, pos: bot.entity ? [bot.entity.position.x, bot.entity.position.y, bot.entity.position.z].map(v => Math.round(v)) : null, players: Object.keys(bot.players).length },
   rec: rec.info(),
-  matches: { list: matches.list, current: matches.current, polling: matches.polling, pollMs: matches.pollMs, auto: matches.auto, autoTour, lastRefresh: matches.lastRefresh },
+  matches: { location: matches.location, list: matches.list, current: matches.current, polling: matches.polling, pollMs: matches.pollMs, auto: matches.auto, autoTour, lastRefresh: matches.lastRefresh },
   camera: { tour: camera.tourInfo, dwellMs: tourDwell, stats: camera.stats, roster: camera.roster() },
   logFile: logger.file
 })

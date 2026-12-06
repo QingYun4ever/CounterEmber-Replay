@@ -23,6 +23,11 @@ class Matches extends EventEmitter {
     this._pollTimer = null
     bot.on('message', (m) => this._onMessage(m))
     bot._client.on('state', (n) => { if (n === 'configuration') this._left('server switch') })
+    // Spectator = in a match, anything else = lobby. If the server puts us back into a normal game mode while we think
+    // we are in a match, the match is over (or we were removed): do not wait for two empty lists.
+    bot.on('game', () => {
+      if (this.current && Date.now() - this.lastJoinAt > 8000 && this.bot.game && this.bot.game.gameMode !== 'spectator') this._left('back in lobby (game mode ' + this.bot.game.gameMode + ')')
+    })
   }
 
   static parse (text) {
@@ -57,6 +62,13 @@ class Matches extends EventEmitter {
     this.current = null
     this._missing = 0
     this.emit('left', why)
+  }
+
+  // Where are we? 'connecting' | 'lobby' | 'match' (spectating a match we joined) | 'spectating' (spectator but not via us)
+  get location () {
+    if (this.bot._client.state !== 'play' || !this.bot.game) return 'connecting'
+    if (this.bot.game.gameMode !== 'spectator') return 'lobby'
+    return this.current ? 'match' : 'spectating'
   }
 
   // Ask the server for the list. Resolves with the parsed list ([] if nothing parsable came back in time).

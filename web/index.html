@@ -45,6 +45,7 @@ tr.dim td{color:var(--dim)}
 <header>
   <h1>Replay Bot</h1>
   <span class="pill" id="p-conn">…</span>
+  <span class="pill" id="p-loc">位置 -</span>
   <span class="pill" id="p-gm">gm -</span>
   <span class="pill" id="p-rec">not recording</span>
   <span class="pill mono" id="p-pos">-</span>
@@ -114,6 +115,10 @@ function render (s) {
   const conn = s.bot.state === 'play'
   $('p-conn').textContent = conn ? `${s.username} @ ${s.host}` : `${s.bot.state}…`
   $('p-conn').className = 'pill ' + (conn ? 'on' : '')
+  const cur = s.matches.list.find(x => x.id === s.matches.current)
+  const LOC = { connecting: '连接中', lobby: '大厅', match: '对局中' + (cur ? ' · ' + cur.map : ''), spectating: '旁观中(非自动加入)' }
+  $('p-loc').textContent = LOC[s.matches.location] || s.matches.location
+  $('p-loc').className = 'pill ' + (s.matches.location === 'match' ? 'on' : '')
   $('p-gm').textContent = 'gm ' + (s.bot.gm || '-') + (s.bot.dim ? ' · ' + String(s.bot.dim).replace('minecraft:', '') : '')
   const r = s.rec
   $('p-rec').textContent = r.recording ? `● ${fmtDur(r.durationMs)} · ${r.packets.toLocaleString()} pkts · ${r.kept ? '会保留' : '临时(未标记保留)'}` : 'not recording'
