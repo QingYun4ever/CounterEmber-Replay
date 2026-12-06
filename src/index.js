@@ -27,7 +27,16 @@ let pkts = 0
 c.on('connect', () => console.log('[net] TCP connected'))
 c.on('state', (n, o) => console.log(`[net] state ${o} -> ${n}`))
 c.on('session', () => console.log('[net] session ok (auth done)'))
-c.on('packet', () => { pkts++ })
+c.on('packet', (d, m) => {
+  pkts++
+  if (m.state === 'configuration' && m.name !== 'registry_data') {
+    const brief = JSON.stringify(d, (k, v) => (typeof v === 'string' && v.length > 120 ? v.slice(0, 120) + '...' : v))
+    console.log(`[cfg<-] ${m.name} ${brief.length > 300 ? brief.slice(0, 300) + '...' : brief}`)
+  }
+})
+const origWrite = c.write.bind(c)
+c.write = (name, params) => { if (c.state === 'configuration') console.log(`[cfg->] ${name} ${JSON.stringify(params)}`); return origWrite(name, params) }
+bot.on('resourcePack', (...a) => console.log('[resourcePack]', a.map(String).join(' | ')))
 c.on('end', (r) => console.log('[net] client end:', r))
 c.on('error', (e) => console.log('[net] client error:', e && e.message))
 const wd = setInterval(() => console.log(`[net] still waiting... state=${c.state} packets=${pkts}`), 10000)
