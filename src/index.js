@@ -6,6 +6,7 @@ const { Flow } = require('./flow')
 const { startControl } = require('./control')
 const { Camera } = require('./camera')
 const { Matches } = require('./matches')
+const { Idle } = require('./idle')
 const { startWebUI } = require('./webui')
 const logger = require('./logger')
 
@@ -30,6 +31,8 @@ const camera = new Camera(bot)
 const mcfg = cfg.matches || {}
 const matches = new Matches(bot, { pollMs: mcfg.pollMs || 15000, auto: mcfg.autoJoin !== false })
 let autoTour = mcfg.autoTour !== false
+const idle = new Idle(bot, cfg.idle || {})
+idle.start()
 let tourDwell = mcfg.tourDwellMs || 1200
 const startedAt = Date.now()
 require('./confphase').install(bot._client, { brand: 'vanilla', log: console.log })
@@ -97,6 +100,8 @@ const commands = {
   leave: () => { matches.current = null; return 'forgot current match (the bot stays where it is)' },
   poll: (a) => { const [w, ms] = a.split(/\s+/); return matches.setPolling(w !== 'off', Number(ms) * 1000 || 0) },
   auto: (a) => { matches.auto = a !== 'off'; return `auto-join first match: ${matches.auto}` },
+  idle: (a) => { idle.enabled = a !== 'off'; if (!idle.enabled) bot.clearControlStates(); return `lobby wandering: ${idle.enabled}` },
+  scare: (a) => { idle.scare = a !== 'off'; return `scare players (approach and stare): ${idle.scare}` },
   autotour: (a) => { autoTour = a !== 'off'; return `auto tour: ${autoTour}` },
   roster: () => camera.roster(),
   entities: () => Object.values(bot.entities).filter(e => e.type === 'player' || e.type === 'other').map(e => ({ id: e.id, type: e.type, name: e.username || e.name, d: Math.round(e.position.distanceTo(bot.entity.position)) })),
@@ -128,6 +133,7 @@ const getState = () => ({
   bot: { state: bot._client.state, gm: bot.game?.gameMode || null, dim: bot.game?.dimension || null, pos: bot.entity ? [bot.entity.position.x, bot.entity.position.y, bot.entity.position.z].map(v => Math.round(v)) : null, players: Object.keys(bot.players).length },
   rec: rec.info(),
   matches: { location: matches.location, list: matches.list, current: matches.current, polling: matches.polling, pollMs: matches.pollMs, auto: matches.auto, autoTour, lastRefresh: matches.lastRefresh },
+  idle: idle.info(),
   camera: { tour: camera.tourInfo, dwellMs: tourDwell, stats: camera.stats, roster: camera.roster() },
   logFile: logger.file
 })

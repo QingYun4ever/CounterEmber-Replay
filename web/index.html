@@ -73,6 +73,11 @@ tr.dim td{color:var(--dim)}
       <label>停留 <input type="number" id="n-dwell" min="200" step="100" value="1200"> ms</label>
       <label><input type="checkbox" id="c-autotour"> 加入对局后自动巡游</label>
     </div>
+    <div class="bar">
+      <label><input type="checkbox" id="c-idle"> 大厅里随机走动、看玩家</label>
+      <label><input type="checkbox" id="c-scare"> 吓人（走近盯着看）</label>
+      <span class="hint" id="t-idle"></span>
+    </div>
     <div class="scroll"><table><thead><tr><th>玩家</th><th>队伍</th><th>gm</th><th>可见</th><th>距离</th><th></th></tr></thead><tbody id="roster"></tbody></table></div>
     <div class="empty" id="r-empty" hidden>tab 里没有其他玩家</div>
   </section>
@@ -136,6 +141,8 @@ function render (s) {
   $('m-empty').hidden = m.list.length > 0
   setHtml('matches', m.list.map((x, i) => `<tr class="${m.current === x.id ? 'cur' : ''}"><td>${i}</td><td>${esc(x.mode)}</td><td>${esc(x.map)}</td><td>${x.ct}:${x.t}</td><td>${x.spec}</td><td class="mono" title="${x.id}">${x.id.slice(0, 8)}</td><td>${m.current === x.id ? '● 观战中' : `<button data-join="${x.id}">加入</button>`}</td></tr>`).join(''))
 
+  $('c-idle').checked = s.idle.enabled; $('c-scare').checked = s.idle.scare
+  $('t-idle').textContent = '状态: ' + s.idle.mode
   const c = s.camera
   if (document.activeElement !== $('n-dwell')) $('n-dwell').value = c.dwellMs
   $('b-tour').textContent = c.tour.running ? '停止巡游' : '开始巡游'
@@ -155,6 +162,8 @@ $('b-refresh').onclick = () => cmd('matches refresh')
 $('c-poll').onchange = (e) => cmd(e.target.checked ? `poll on ${$('n-poll').value}` : 'poll off')
 $('n-poll').onchange = () => { if ($('c-poll').checked) cmd(`poll on ${$('n-poll').value}`) }
 $('c-auto').onchange = (e) => cmd('auto ' + (e.target.checked ? 'on' : 'off'))
+$('c-idle').onchange = (e) => cmd('idle ' + (e.target.checked ? 'on' : 'off'))
+$('c-scare').onchange = (e) => cmd('scare ' + (e.target.checked ? 'on' : 'off'))
 $('c-autotour').onchange = (e) => cmd('autotour ' + (e.target.checked ? 'on' : 'off'))
 $('b-tour').onclick = () => cmd(S && S.camera.tour.running ? 'tour stop' : `tour ${$('n-dwell').value}`)
 $('n-dwell').onchange = () => { if (S && S.camera.tour.running) cmd(`tour ${$('n-dwell').value}`) }
