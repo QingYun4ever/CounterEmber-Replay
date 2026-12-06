@@ -19,6 +19,7 @@ const rec = new Recorder(bot._client, {
   protocol: bot._client.protocolVersion, autoRecord: cfg.autoRecord
 })
 const flow = new Flow(bot)
+require('./confphase').install(bot._client, { brand: 'vanilla', log: console.log })
 
 // --- connection diagnostics ---
 console.log(`[net] connecting ${cfg.host}:${cfg.port || 25565} as ${cfg.username} (v${cfg.version})`)
