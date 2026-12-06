@@ -11,7 +11,7 @@ function startControl ({ port, handle }) {
   const rl = readline.createInterface({ input: process.stdin })
   rl.on('line', async (l) => { if (l.trim()) console.log(await run(l)) })
   if (port) {
-    const wss = new WebSocketServer({ host: '127.0.0.1', port })
+    const wss = new WebSocketServer({ host: '127.0.0.1', port, verifyClient: (i) => !i.origin }) // browsers always send Origin: refuse them (CSRF)
     wss.on('connection', (ws) => ws.on('message', async (m) => ws.send(await run(m.toString()))))
     console.log(`[ctl] ws://127.0.0.1:${port} + stdin`)
   }

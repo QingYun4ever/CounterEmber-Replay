@@ -5,8 +5,14 @@ const { Recorder } = require('./recorder')
 const { Flow } = require('./flow')
 const { startControl } = require('./control')
 const { Camera } = require('./camera')
+const { Matches } = require('./matches')
+const { startWebUI } = require('./webui')
+const logger = require('./logger')
 
 const cfg = JSON.parse(fs.readFileSync(process.argv[2] || 'config.json', 'utf8'))
+// From here on every console.log is stored in logs/*.log; the terminal hides debug unless logLevel says otherwise.
+logger.install({ dir: cfg.logsDir || './logs', consoleLevel: cfg.logLevel || 'info' })
+console.log(`[log] writing ${logger.file} (terminal shows ${cfg.logLevel || 'info'}+)`)
 
 const bot = mineflayer.createBot({
   host: cfg.host, port: cfg.port, version: cfg.version, username: cfg.username,
@@ -21,6 +27,11 @@ const rec = new Recorder(bot._client, {
 })
 const flow = new Flow(bot)
 const camera = new Camera(bot)
+const mcfg = cfg.matches || {}
+const matches = new Matches(bot, { pollMs: mcfg.pollMs || 15000, auto: mcfg.autoJoin !== false })
+let autoTour = mcfg.autoTour !== false
+let tourDwell = mcfg.tourDwellMs || 1200
+const startedAt = Date.now()
 require('./confphase').install(bot._client, { brand: 'vanilla', log: console.log })
 
 // --- connection diagnostics ---
@@ -51,13 +62,14 @@ bot.on('login', () => console.log('[bot] login'))
 // mineflayer does not know spectator mode and would apply gravity to us.
 const syncPhysics = () => { const spec = bot.game && bot.game.gameMode === 'spectator'; if (bot.physicsEnabled === spec) { bot.physicsEnabled = !spec; console.log('[bot] gamemode', bot.game.gameMode, '-> physics', bot.physicsEnabled ? 'on' : 'off') } }
 bot.on('game', syncPhysics); bot.on('spawn', syncPhysics)
-// remember the match list printed by `/ce game list`
-let matches = []
-bot.on('message', (m) => {
-  const re = /^([0-9a-f-]{36})\s+(\S+)\s+(\S+)\s+地图:\s*(\S+)\s+CT:(\d+)\s+T:(\d+)\s+旁观:(\d+)/
-  const found = m.toString().split('\n').map(l => l.trim().replace(/^\|\s*/, '').match(re)).filter(Boolean)
-  if (found.length) matches = found.map(f => ({ id: f[1], mode: f[2], name: f[3], map: f[4], ct: +f[5], t: +f[6], spec: +f[7] }))
+// match list polling / auto join / auto tour
+bot.once('login', () => { if (cfg.autoFlow === true && cfg.flow && cfg.flow.length) flow.run(cfg.flow).catch(e => console.warn('[flow] ' + e.message)) })
+bot.on('login', () => { if (mcfg.autoPoll !== false) matches.pollSoon(mcfg.pollDelayMs || 20000) })
+matches.on('joined', (id) => {
+  camera.resetCooldowns()
+  if (autoTour) setTimeout(() => { if (matches.current === id && !camera.tourInfo.running) camera.tour({ dwellMs: tourDwell }) }, 4000)
 })
+matches.on('left', () => camera.stopTour())
 bot.on('spawn', () => console.log('[bot] spawn at', bot.entity.position, 'gm', bot.game.gameMode))
 bot.on('message', (m) => console.log('[chat]', m.toString()))
 bot.on('kicked', (r) => console.log('[kicked]', JSON.stringify(r)))
@@ -65,7 +77,7 @@ bot.on('error', (e) => console.log('[error]', e.message))
 bot.on('end', async (r) => { console.log('[end]', r); await rec.stop(); process.exit(0) })
 
 const commands = {
-  say: (a) => bot.chat(a),
+  say: (a) => { matches.noteChat(a); bot.chat(a) },
   flow: () => flow.run(cfg.flow || []),
   'rec start': (a) => rec.begin(a || 'rec'),
   'rec stop': async () => (await rec.stop()) || 'not recording',
@@ -75,8 +87,13 @@ const commands = {
     recording: rec.recording, kept: rec.keep, players: Object.keys(bot.players),
     chunksCached: rec.epoch.chunks.size, configPkts: rec.epoch.config.length
   }),
-  matches: () => matches.map((m, i) => ({ n: i, ...m })),
-  join: (a) => { const m = /^\d+$/.test(a) ? matches[+a] : { id: a }; if (!m) throw new Error('no such match; run `say /ce game list` first'); bot.chat(`/ce game spectate ${m.id}`); return `joining ${m.id}` },
+  matches: () => matches.list.map((m, i) => ({ n: i, ...m })),
+  'matches refresh': async () => (await matches.refresh()).map((m, i) => ({ n: i, ...m })),
+  join: (a) => matches.join(a === '' ? '0' : a),
+  leave: () => { matches.current = null; return 'forgot current match (the bot stays where it is)' },
+  poll: (a) => { const [w, ms] = a.split(/\s+/); return matches.setPolling(w !== 'off', Number(ms) * 1000 || 0) },
+  auto: (a) => { matches.auto = a !== 'off'; return `auto-join first match: ${matches.auto}` },
+  autotour: (a) => { autoTour = a !== 'off'; return `auto tour: ${autoTour}` },
   roster: () => camera.roster(),
   entities: () => Object.values(bot.entities).filter(e => e.type === 'player' || e.type === 'other').map(e => ({ id: e.id, type: e.type, name: e.username || e.name, d: Math.round(e.position.distanceTo(bot.entity.position)) })),
   tp: (a) => {
@@ -85,7 +102,7 @@ const commands = {
     return camera.tp(p).then(ok => ok ? `teleported next to ${p.name}` : `sent spectate to ${p.name} but the server did not move us (other world, or the plugin blocks it)`)
   },
   fly: (a) => { const [x, y, z, s] = a.split(/\s+/).map(Number); return camera.fly(x, y, z, s || 40) },
-  tour: (a) => a === 'stop' ? camera.stopTour() : camera.tour({ dwellMs: Number(a) || 1200 }),
+  tour: (a) => { if (a === 'stop') return camera.stopTour(); tourDwell = Number(a) || tourDwell; return camera.tour({ dwellMs: tourDwell }) },
   'camera stats': () => camera.stats,
   players: () => Object.values(bot.players).map(p => ({ name: p.username, gm: p.gamemode, ent: !!p.entity })),
   inv: () => bot.currentWindow ? bot.currentWindow.slots.map((s, i) => s && { i, n: s.name, c: s.count, label: s.displayName }).filter(Boolean)
@@ -94,12 +111,20 @@ const commands = {
   quit: async () => { await rec.stop(); bot.quit(); }
 }
 
-startControl({
-  port: cfg.control?.wsPort,
-  handle: async (line) => {
-    const two = line.split(/\s+/).slice(0, 2).join(' ')
-    const key = commands[two] ? two : line.split(/\s+/)[0]
-    if (!commands[key]) throw new Error('unknown: ' + line + ' | ' + Object.keys(commands).join(', '))
-    return commands[key](line.slice(key.length).trim())
-  }
+const handle = async (line) => {
+  const two = line.split(/\s+/).slice(0, 2).join(' ')
+  const key = commands[two] ? two : line.split(/\s+/)[0]
+  if (!commands[key]) throw new Error('unknown: ' + line + ' | ' + Object.keys(commands).join(', '))
+  return commands[key](line.slice(key.length).trim())
+}
+startControl({ port: cfg.control?.wsPort, handle })
+
+const getState = () => ({
+  now: Date.now(), uptimeMs: Date.now() - startedAt, host: cfg.host, username: bot.username,
+  bot: { state: bot._client.state, gm: bot.game?.gameMode || null, dim: bot.game?.dimension || null, pos: bot.entity ? [bot.entity.position.x, bot.entity.position.y, bot.entity.position.z].map(v => Math.round(v)) : null, players: Object.keys(bot.players).length },
+  rec: rec.info(),
+  matches: { list: matches.list, current: matches.current, polling: matches.polling, pollMs: matches.pollMs, auto: matches.auto, autoTour, lastRefresh: matches.lastRefresh },
+  camera: { tour: camera.tourInfo, dwellMs: tourDwell, stats: camera.stats, roster: camera.roster() },
+  logFile: logger.file
 })
+if (cfg.webui?.enabled !== false) startWebUI({ port: cfg.webui?.port || 8780, getState, handle, logger, recordingsDir: cfg.recordingsDir })

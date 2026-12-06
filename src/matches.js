@@ -1,0 +1,128 @@
+'use strict'
+// Match list (`/ce game list`) polling and joining (`/ce game spectate <uuid>`).
+const EventEmitter = require('events')
+
+const RE = /^([0-9a-f-]{36})\s+(\S+)\s+(\S+)\s+地图:\s*(\S+)\s+CT:(\d+)\s+T:(\d+)\s+旁观:(\d+)/
+const sleep = (ms) => new Promise(r => setTimeout(r, ms))
+
+class Matches extends EventEmitter {
+  constructor (bot, opts = {}) {
+    super()
+    this.bot = bot
+    this.list = []
+    this.current = null // match id we are spectating
+    this.polling = false
+    this.pollMs = opts.pollMs || 15000
+    this.auto = opts.auto !== false // join the first match whenever we are not in one
+    this.lastRefresh = 0
+    this.lastJoinAt = 0
+    this._batch = new Map()
+    this._bt = null
+    this._waiters = []
+    this._missing = 0
+    this._pollTimer = null
+    bot.on('message', (m) => this._onMessage(m))
+    bot._client.on('state', (n) => { if (n === 'configuration') this._left('server switch') })
+  }
+
+  static parse (text) {
+    return String(text).split('\n').map(l => l.trim().replace(/^\|\s*/, '').match(RE)).filter(Boolean)
+      .map(f => ({ id: f[1], mode: f[2], name: f[3], map: f[4], ct: +f[5], t: +f[6], spec: +f[7] }))
+  }
+
+  _onMessage (m) {
+    const found = Matches.parse(m.toString())
+    if (!found.length) return
+    for (const f of found) this._batch.set(f.id, f)
+    clearTimeout(this._bt)
+    this._bt = setTimeout(() => this._commit(), 400) // list arrives as several chat lines
+  }
+
+  _commit () {
+    this.list = [...this._batch.values()]
+    this._batch.clear()
+    this.lastRefresh = Date.now()
+    this._waiters.splice(0).forEach(r => r(this.list))
+    this.emit('list', this.list)
+    if (this.current) {
+      // a single missed list (lag) must not make us think the match ended
+      if (this.list.some(m => m.id === this.current)) this._missing = 0
+      else if (++this._missing >= 2) this._left('match ended')
+    }
+  }
+
+  _left (why) {
+    if (!this.current) return
+    console.log(`[matches] left ${this.current.slice(0, 8)} (${why})`)
+    this.current = null
+    this._missing = 0
+    this.emit('left', why)
+  }
+
+  // Ask the server for the list. Resolves with the parsed list ([] if nothing parsable came back in time).
+  refresh (timeoutMs = 3000) {
+    return new Promise((resolve) => {
+      if (this.bot._client.state !== 'play') return resolve(this.list)
+      const w = (l) => { clearTimeout(t); resolve(l) }
+      const t = setTimeout(() => this._commit(), timeoutMs) // silence = no matches (or not on the right server); also resolves w
+      this._waiters.push(w)
+      this.bot.chat('/ce game list')
+    })
+  }
+
+  // sel: index into the current list, or a match uuid.
+  join (sel) {
+    const s = String(sel).trim()
+    const m = /^\d+$/.test(s) ? this.list[+s] : { id: s }
+    if (!m) throw new Error(`no match #${s}; refresh the list first`)
+    const wasSpec = this.bot.game && this.bot.game.gameMode === 'spectator'
+    this.bot.chat(`/ce game spectate ${m.id}`)
+    this.current = m.id
+    this.lastJoinAt = Date.now()
+    this._missing = 0
+    console.log(`[matches] joining ${m.id}${m.map ? ' ' + m.map : ''}`)
+    this.emit('joined', m.id)
+    // not spectating 6 s later => the command did not work; allow a retry
+    setTimeout(() => {
+      if (this.current === m.id && !wasSpec && this.bot.game && this.bot.game.gameMode !== 'spectator') {
+        console.warn('[matches] join did not switch us to spectator; will retry')
+        this._left('join failed')
+      }
+    }, 6000)
+    return `joining ${m.id}`
+  }
+
+  // A manual `/ce game spectate <id>` typed through `say` should count as our current match.
+  noteChat (text) {
+    const m = String(text).match(/^\/ce game spectate\s+([0-9a-f-]{36})/)
+    if (m) { this.current = m[1]; this.lastJoinAt = Date.now(); this.emit('joined', m[1]) }
+  }
+
+  async tick () {
+    const l = await this.refresh()
+    console.log(`[matches] poll -> ${l.length} match(es), current ${this.current ? this.current.slice(0, 8) : 'none'}`)
+    if (this.auto && !this.current && this.list.length && Date.now() - this.lastJoinAt > 10000) this.join(0)
+  }
+
+  setPolling (on, ms) {
+    if (ms) this.pollMs = Math.max(3000, ms)
+    clearTimeout(this._pollTimer)
+    this.polling = !!on
+    if (!on) return 'polling off'
+    const loop = async () => {
+      if (!this.polling) return
+      try { await this.tick() } catch (e) { console.warn('[matches] refresh failed: ' + e.message) }
+      if (this.polling) this._pollTimer = setTimeout(loop, this.pollMs)
+    }
+    this._pollTimer = setTimeout(loop, 0)
+    return `polling every ${this.pollMs / 1000}s`
+  }
+
+  // Start polling `delayMs` after entering a server (gives a manual /server or the flow time to finish).
+  pollSoon (delayMs) {
+    clearTimeout(this._soon)
+    this._soon = setTimeout(() => { if (!this.polling) this.setPolling(true) }, delayMs)
+  }
+}
+
+module.exports = { Matches, sleep }

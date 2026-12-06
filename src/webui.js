@@ -1,0 +1,81 @@
+'use strict'
+// Management web UI: static page + JSON API + Server-Sent Events. Loopback only, no extra dependencies.
+const http = require('http')
+const fs = require('fs')
+const path = require('path')
+
+const LOCAL = new Set(['127.0.0.1', 'localhost', '[::1]'])
+
+function startWebUI ({ port, getState, handle, logger, recordingsDir }) {
+  const page = path.join(__dirname, '..', 'web', 'index.html')
+  const clients = new Set()
+  const send = (res, event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
+
+  // A web page in the user's browser must not be able to drive the bot (CSRF / DNS rebinding).
+  const trusted = (req) => {
+    if (!LOCAL.has((req.headers.host || '').replace(/:\d+$/, ''))) return false
+    if (req.headers.origin) { try { return new URL(req.headers.origin).host === req.headers.host } catch (e) { return false } }
+    return true
+  }
+  const json = (res, code, obj) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(obj)) }
+  const body = (req) => new Promise((resolve, reject) => {
+    let s = ''
+    req.on('data', (c) => { s += c; if (s.length > 1e5) req.destroy() })
+    req.on('end', () => { try { resolve(s ? JSON.parse(s) : {}) } catch (e) { reject(e) } })
+  })
+
+  const server = http.createServer(async (req, res) => {
+    if (!trusted(req)) { res.writeHead(403); return res.end('forbidden') }
+    const url = new URL(req.url, 'http://x')
+    try {
+      if (req.method === 'GET' && url.pathname === '/') {
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
+        return res.end(fs.readFileSync(page))
+      }
+      if (req.method === 'GET' && url.pathname === '/api/state') return json(res, 200, getState())
+      if (req.method === 'GET' && url.pathname === '/api/logs') {
+        return json(res, 200, logger.recent({ after: Number(url.searchParams.get('after')) || 0, limit: Number(url.searchParams.get('limit')) || 500 }))
+      }
+      if (req.method === 'GET' && url.pathname === '/api/logfile') {
+        res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'content-disposition': `inline; filename="${path.basename(logger.file)}"` })
+        return fs.createReadStream(logger.file).pipe(res)
+      }
+      if (req.method === 'GET' && url.pathname === '/api/recordings') {
+        const dir = recordingsDir || './recordings'
+        const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.endsWith('.mcpr')).map(f => { const st = fs.statSync(path.join(dir, f)); return { name: f, size: st.size, mtime: st.mtimeMs } }).sort((a, b) => b.mtime - a.mtime) : []
+        return json(res, 200, files)
+      }
+      if (req.method === 'GET' && url.pathname === '/api/events') {
+        res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' })
+        clients.add(res)
+        send(res, 'state', getState())
+        req.on('close', () => clients.delete(res))
+        return
+      }
+      if (req.method === 'POST' && url.pathname === '/api/cmd') {
+        if (req.headers['x-ui'] !== '1') return json(res, 400, { error: 'missing X-UI header' })
+        const { line } = await body(req)
+        if (!line || typeof line !== 'string') return json(res, 400, { error: 'no command' })
+        console.log(`[ui] > ${line}`)
+        try {
+          const r = await handle(line.trim())
+          const out = r === undefined ? 'ok' : (typeof r === 'string' ? r : JSON.stringify(r))
+          console.log(`[ui] < ${out.length > 600 ? out.slice(0, 600) + '...' : out}`)
+          return json(res, 200, { ok: true, result: r === undefined ? 'ok' : r })
+        } catch (e) {
+          console.warn(`[ui] error: ${e.message}`)
+          return json(res, 200, { ok: false, error: e.message })
+        }
+      }
+      res.writeHead(404); res.end('not found')
+    } catch (e) { json(res, 500, { error: e.message }) }
+  })
+
+  logger.on('entry', (e) => { for (const c of clients) send(c, 'log', e) })
+  setInterval(() => { if (clients.size) { const s = getState(); for (const c of clients) send(c, 'state', s) } }, 1000)
+  server.on('error', (e) => console.warn('[webui] ' + e.message))
+  server.listen(port, '127.0.0.1', () => console.log(`[webui] http://127.0.0.1:${port}`))
+  return server
+}
+
+module.exports = { startWebUI }

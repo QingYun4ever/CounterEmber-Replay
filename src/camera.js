@@ -8,6 +8,8 @@ class Camera {
     this.timer = null
     this.stats = { tp: 0, ok: 0, fail: 0 }
     this.seen = new Map() // name -> last time we were close enough to see the entity
+    this.cool = new Map() // name -> do not retry before (players the server would not teleport us to)
+    this.tourInfo = { running: false, dwellMs: 1200, target: null }
   }
 
   // Everything we know about players: tab list + whether we currently see the entity.
@@ -21,6 +23,7 @@ class Camera {
         name: p.username, uuid: p.uuid, gm: p.gamemode,
         team: team ? team.team : null,
         visible: !!e,
+        unreachable: (this.cool.get(p.username) || 0) > Date.now(),
         dist: e && pos ? Math.round(e.position.distanceTo(pos)) : null,
         pos: e ? [e.position.x, e.position.y, e.position.z].map(v => Math.round(v)) : null
       }
@@ -66,22 +69,30 @@ class Camera {
     }
   }
 
-  // Cycle through players. dwellMs: time spent next to each one. Players that cannot be teleported to
-  // (other world / not in this match) are skipped without waiting.
-  tour ({ dwellMs = 1200, includeSpectators = false, only = null } = {}) {
+  // Forget which players were unreachable (call when entering another match).
+  resetCooldowns () { this.cool.clear() }
+
+  // Cycle through players. dwellMs: time spent next to each one. A player the server will not teleport us to
+  // (other world / other match) is skipped for cooldownMs. Only runs while we are spectators.
+  tour ({ dwellMs = 1200, includeSpectators = false, only = null, cooldownMs = 20000 } = {}) {
     this.stopTour()
     let i = 0; let running = true
+    const sleep = (ms) => new Promise(r => setTimeout(r, ms))
+    this.tourInfo = { running: true, dwellMs, target: null }
     const loop = async () => {
       while (running) {
-        let list = this.roster().filter(p => (includeSpectators || p.gm !== 3) && (!only || only.includes(p.name)))
-        if (!list.length) { await new Promise(r => setTimeout(r, 1000)); continue }
+        if (!this.bot.game || this.bot.game.gameMode !== 'spectator') { await sleep(1000); continue }
+        const now = Date.now()
+        const list = this.roster().filter(p => (includeSpectators || p.gm !== 3) && (!only || only.includes(p.name)) && !((this.cool.get(p.name) || 0) > now))
+        if (!list.length) { await sleep(1000); continue }
         const p = list[i++ % list.length]
         const ok = await this.tp(p)
-        if (ok) { this.seen.set(p.name, Date.now()); await new Promise(r => setTimeout(r, dwellMs)) }
+        if (!running) break
+        if (ok) { this.seen.set(p.name, Date.now()); this.tourInfo.target = p.name; await sleep(dwellMs) } else this.cool.set(p.name, Date.now() + cooldownMs)
       }
     }
     loop().catch(e => this.log('[camera] tour error: ' + e.message))
-    this.timer = { stop: () => { running = false } }
+    this.timer = { stop: () => { running = false; this.tourInfo.running = false; this.tourInfo.target = null } }
     return 'tour started'
   }
 

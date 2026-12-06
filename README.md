@@ -28,3 +28,26 @@ fly x y z [blocksPerSec] # raw position packets (spectator only)
 camera stats
 ```
 `keepChunks` (default true) drops `unload_chunk` from the recording so the whole map stays loaded in the replay.
+
+## Web UI, logs, match polling
+
+`npm start` also serves a management page at **http://127.0.0.1:8780** (`webui.port`, loopback only):
+
+- **对局**: the parsed `/ce game list`, a refresh button, a polling toggle (+ interval), and a Join button per match. With
+  "自动加入第 0 个" on (default) the bot joins match 0 whenever it is not in one; if you pick a match by hand it stays there
+  until that match disappears from two consecutive lists (or you switch servers), then falls back to match 0.
+- **摄像机**: start/stop the tour (teleports to one player after another so every player entity keeps streaming into the
+  recording), dwell time, "auto tour after joining a match", the roster with per-player `tp`. Players the server will not
+  teleport to (other match / other world) are put on a 20 s cooldown and shown greyed out.
+- **日志**: all output is written to `logs/<time>.log`; the terminal and the page hide `debug` (protocol chatter such as
+  `[net]`, `[cfg<-]`, `[rec] trimmed`, the match list echo). Tick "debug" on the page to see it; set `"logLevel": "debug"` to
+  print it in the terminal too.
+- A command box that accepts every text command (`say …`, `rec start`, `tp …`, `tour stop`, `matches refresh`, `join <n|uuid>`,
+  `poll on|off [seconds]`, `auto on|off`, `autotour on|off`).
+
+Config keys (all optional): `webui.port`, `webui.enabled`, `logsDir`, `logLevel`, `autoFlow` (run `flow` at login; off by
+default because it sends `/server …` right after spawn), `matches.{pollMs,pollDelayMs,autoJoin,autoTour,tourDwellMs}`.
+Polling starts `pollDelayMs` (20 s) after each login/server switch so a manual `/server ce-1` has time to finish; every poll
+sends a `/ce game list` chat command, which also ends up in the recording's chat.
+
+Fix a recording that crashes ReplayMod because of a missing boss bar: `node tools/fix.js in.mcpr [out.mcpr]`.

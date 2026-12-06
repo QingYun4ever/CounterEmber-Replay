@@ -7,10 +7,43 @@
   "serverName": "example",
   "viewDistance": 32,
   "recordingsDir": "./recordings",
-  "control": { "wsPort": 8765 },
+  "control": {
+    "wsPort": 8765
+  },
   "flow": [
-    { "name": "wait-verify", "waitFor": { "event": "spawn" }, "timeoutMs": 60000 },
-    { "name": "to-subserver", "send": "/server ce-1", "waitFor": { "event": "configuration" }, "timeoutMs": 30000 },
-    { "name": "joined", "waitFor": { "event": "spawn" }, "timeoutMs": 30000 }
-  ]
+    {
+      "name": "wait-verify",
+      "waitFor": {
+        "event": "spawn"
+      },
+      "timeoutMs": 60000
+    },
+    {
+      "name": "to-subserver",
+      "send": "/server ce-1",
+      "waitFor": {
+        "event": "configuration"
+      },
+      "timeoutMs": 30000
+    },
+    {
+      "name": "joined",
+      "waitFor": {
+        "event": "spawn"
+      },
+      "timeoutMs": 30000
+    }
+  ],
+  "logsDir": "./logs",
+  "logLevel": "info",
+  "webui": {
+    "port": 8780
+  },
+  "matches": {
+    "pollMs": 15000,
+    "pollDelayMs": 20000,
+    "autoJoin": true,
+    "autoTour": true,
+    "tourDwellMs": 1200
+  }
 }

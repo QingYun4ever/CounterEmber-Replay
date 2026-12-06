@@ -4,3 +4,4 @@ recordings/
 config.json
 *.part
 .cache/
+logs/

@@ -53,6 +53,11 @@ class Recorder {
 
   get recording () { return !!this.writer }
 
+  info () {
+    const w = this.writer
+    return { recording: !!w, kept: this.keep, file: w ? path.basename(this.file) : null, packets: w ? w.count : 0, durationMs: w ? Date.now() - this.t0 : 0, chunks: this.epoch.chunks.size }
+  }
+
   // ReplayMod feeds exactly one packet per decode; trailing bytes make Minecraft's decoder throw
   // ("was larger than I expected") and every later packet is lost. Trim to what the protocol actually reads.
   _sanitize (meta, buf, full) {
