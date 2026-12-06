@@ -5,6 +5,7 @@
   "username": "your-ms-account@example.com",
   "profilesFolder": "./.auth",
   "serverName": "example",
+  "viewDistance": 32,
   "recordingsDir": "./recordings",
   "control": { "wsPort": 8765 },
   "flow": [

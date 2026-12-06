@@ -3,6 +3,10 @@ const fs = require('fs')
 const path = require('path')
 const { McprWriter } = require('./mcpr')
 const { downloadPack } = require('./packs')
+const { createDeserializer } = require('minecraft-protocol/src/transforms/serializer')
+
+// Large packets we do not re-validate (decoding them twice is wasteful and they are well-formed).
+const SKIP_VALIDATE = new Set(['map_chunk', 'update_light', 'registry_data', 'tags', 'declare_commands'])
 
 // Packets ReplayMod does not want in a replay.
 const DROP = new Set([
@@ -27,7 +31,9 @@ class Recorder {
     this.label = 'rec'
     this.keep = false
     this.file = null
-    client.on('packet', (data, meta, buf) => this._onPacket(data, meta, buf))
+    this._des = {}
+    this.trimmed = {}
+    client.on('packet', (data, meta, buf, full) => this._onPacket(data, meta, buf, full))
     client.on('state', (n) => { if (n === 'configuration') this._onConfigStart() })
   }
 
@@ -46,11 +52,33 @@ class Recorder {
 
   get recording () { return !!this.writer }
 
-  _onPacket (data, meta, buf) {
+  // ReplayMod feeds exactly one packet per decode; trailing bytes make Minecraft's decoder throw
+  // ("was larger than I expected") and every later packet is lost. Trim to what the protocol actually reads.
+  _sanitize (meta, buf, full) {
+    let out = buf
+    if (meta.size && full && full.length >= meta.size && buf.length > meta.size) out = full.subarray(0, meta.size)
+    else if (meta.size && buf.length > meta.size) out = buf.subarray(0, meta.size)
+    if (!SKIP_VALIDATE.has(meta.name)) {
+      try {
+        const des = this._des[meta.state] || (this._des[meta.state] = createDeserializer({ state: meta.state, isServer: false, version: this.opts.version, noErrorLogging: true }))
+        const r = des.parsePacketBuffer(out)
+        if (r.metadata.size < out.length) out = out.subarray(0, r.metadata.size)
+      } catch (e) { /* undecodable here: leave as received */ }
+    }
+    if (out.length !== buf.length) {
+      const key = meta.state + '.' + meta.name
+      this.trimmed[key] = (this.trimmed[key] || 0) + 1
+      if (this.trimmed[key] <= 3) console.warn(`[rec] trimmed ${buf.length - out.length} trailing bytes from ${key} (${buf.length} -> ${out.length}; raw ${buf.toString('hex').slice(0, 80)})`)
+    }
+    return out
+  }
+
+  _onPacket (data, meta, buf, full) {
     // ReplayMod needs LoginSuccess as the first packet of every file: it switches its decoder
     // login -> configuration on it. Keep the connection's one and prepend it to each file.
     if (meta.state === 'login' && meta.name === 'success') { this.loginSuccess = buf; return }
     if (meta.state !== 'configuration' && meta.state !== 'play') return
+    if (meta.name !== 'add_resource_pack') buf = this._sanitize(meta, buf, full)
     if (meta.name === 'add_resource_pack') buf = this._rewritePack(data, buf)
     if (DROP.has(meta.name)) return
     if (meta.name === 'custom_payload' && data && data.channel === 'minecraft:brand') return

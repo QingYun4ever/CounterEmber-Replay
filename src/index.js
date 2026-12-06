@@ -11,7 +11,7 @@ const bot = mineflayer.createBot({
   host: cfg.host, port: cfg.port, version: cfg.version, username: cfg.username,
   auth: 'microsoft', profilesFolder: cfg.profilesFolder,
   onMsaCode: (c) => console.log(`[auth] open ${c.verification_uri} and enter code ${c.user_code}`),
-  brand: 'vanilla', viewDistance: 'far', connectTimeout: 20000, hideErrors: false
+  brand: 'vanilla', viewDistance: cfg.viewDistance || 32, connectTimeout: 20000, hideErrors: false
 })
 // Attach immediately (sync) so no configuration packet is missed.
 const rec = new Recorder(bot._client, {
@@ -27,6 +27,8 @@ const c = bot._client
 let pkts = 0
 c.on('connect', () => console.log('[net] TCP connected'))
 c.on('state', (n, o) => console.log(`[net] state ${o} -> ${n}`))
+c.on('login', (d) => console.log('[net] join: server view distance', d.viewDistance, 'simulation', d.simulationDistance, '(requested', cfg.viewDistance || 32 + ')'))
+c.on('update_view_distance', (d) => console.log('[net] server set view distance ->', d.viewDistance))
 c.on('session', () => console.log('[net] session ok (auth done)'))
 c.on('packet', (d, m) => {
   pkts++
