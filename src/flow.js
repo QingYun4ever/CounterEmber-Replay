@@ -2,7 +2,7 @@
 // Declarative step runner. Each step: { name, send?, waitFor?: {event|chat(regex)|delayMs}, timeoutMs? }
 // Events: 'spawn' (mineflayer spawn), 'configuration' (server switched), 'chat' with regex.
 class Flow {
-  constructor (bot, log = console.log) { this.bot = bot; this.log = log; this.running = false }
+  constructor (bot, log = console.log, opts = {}) { this.bot = bot; this.log = log; this.running = false; this.opts = opts }
 
   _wait (w, timeoutMs) {
     const bot = this.bot
@@ -11,7 +11,9 @@ class Flow {
       const done = (ok, why) => { cleanups.forEach(f => f()); clearTimeout(t); ok ? resolve() : reject(new Error(why)) }
       const t = setTimeout(() => done(false, 'timeout'), timeoutMs || 30000)
       if (w.delayMs) { const d = setTimeout(() => done(true), w.delayMs); cleanups.push(() => clearTimeout(d)); return }
-      if (w.event === 'spawn') { const f = () => done(true); bot.once('spawn', f); cleanups.push(() => bot.removeListener('spawn', f)) }
+      if (w.event === 'ready') { // join verification finished (see Idle.readyAt)
+        const i = setInterval(() => this.opts.ready && this.opts.ready() && done(true), 300); cleanups.push(() => clearInterval(i))
+      } else if (w.event === 'spawn') { const f = () => done(true); bot.once('spawn', f); cleanups.push(() => bot.removeListener('spawn', f)) }
       else if (w.event === 'configuration') { const f = (n) => n === 'configuration' && done(true); bot._client.on('state', f); cleanups.push(() => bot._client.removeListener('state', f)) }
       else if (w.chat) {
         const re = new RegExp(w.chat)

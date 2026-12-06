@@ -4,7 +4,8 @@
   "private": true,
   "type": "commonjs",
   "scripts": {
-    "start": "node src/index.js"
+    "start": "node src/index.js",
+    "forever": "node src/supervisor.js"
   },
   "dependencies": {
     "adm-zip": "^0.6.1",

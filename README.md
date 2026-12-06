@@ -51,3 +51,11 @@ Polling starts `pollDelayMs` (20 s) after each login/server switch so a manual `
 sends a `/ce game list` chat command, which also ends up in the recording's chat.
 
 Fix a recording that crashes ReplayMod because of a missing boss bar: `node tools/fix.js in.mcpr [out.mcpr]`.
+
+## Keeping it running
+
+`npm run forever` starts `src/supervisor.js`, which restarts the bot after a kick/disconnect/crash (15 s, backing off to 5 min);
+the `quit` command stops it for good. With `"autoFlow": true` the `flow` runs after every login: wait until the join
+verification is over (`waitFor: {event: "ready"}`), then `/server ce-1`. Lobby wandering and "scare" (`idle`/`scare` commands,
+`idle` config block) run only in a normal game mode; `src/guard.js` drops packets that are invalid for the current protocol state
+(mineflayer kept sending play packets during a `/server` switch, which got us kicked with "An internal error occurred").

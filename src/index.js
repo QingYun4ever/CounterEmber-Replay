@@ -26,12 +26,12 @@ const rec = new Recorder(bot._client, {
   dir: cfg.recordingsDir, serverName: cfg.serverName, version: cfg.version,
   protocol: require('minecraft-data')(cfg.version).version.version, autoRecord: true, keepChunks: cfg.keepChunks !== false
 })
-const flow = new Flow(bot)
 const camera = new Camera(bot)
 const mcfg = cfg.matches || {}
 const matches = new Matches(bot, { pollMs: mcfg.pollMs || 15000, auto: mcfg.autoJoin !== false })
 let autoTour = mcfg.autoTour !== false
 const idle = new Idle(bot, cfg.idle || {})
+const flow = new Flow(bot, console.log, { ready: () => Date.now() > idle.readyAt })
 idle.start()
 let tourDwell = mcfg.tourDwellMs || 1200
 const startedAt = Date.now()
@@ -56,6 +56,7 @@ c.on('packet', (d, m) => {
 })
 const origWrite = c.write.bind(c)
 c.write = (name, params) => { if (c.state === 'configuration') console.log(`[cfg->] ${name} ${JSON.stringify(params)}`); return origWrite(name, params) }
+require('./guard').install(c, cfg.version) // outermost wrapper: nothing invalid for the current state reaches the wire
 bot.on('resourcePack', (...a) => console.log('[resourcePack]', a.map(String).join(' | ')))
 c.on('end', (r) => console.log('[net] client end:', r))
 c.on('error', (e) => console.log('[net] client error:', e && e.message))
@@ -80,7 +81,8 @@ bot.on('spawn', () => console.log('[bot] spawn at', bot.entity.position, 'gm', b
 bot.on('message', (m) => console.log('[chat]', m.toString()))
 bot.on('kicked', (r) => console.log('[kicked]', JSON.stringify(r)))
 bot.on('error', (e) => console.log('[error]', e.message))
-bot.on('end', async (r) => { console.log('[end]', r); await rec.stop(); process.exit(0) })
+let quitting = false
+bot.on('end', async (r) => { console.log('[end]', r); await rec.stop(); process.exit(quitting ? 0 : 1) }) // non-zero: src/supervisor.js reconnects
 
 const commands = {
   say: (a) => { matches.noteChat(a); bot.chat(a) },
@@ -117,7 +119,7 @@ const commands = {
   inv: () => bot.currentWindow ? bot.currentWindow.slots.map((s, i) => s && { i, n: s.name, c: s.count, label: s.displayName }).filter(Boolean)
     : bot.inventory.items().map(s => ({ n: s.name, c: s.count })),
   click: (a) => { const [slot, btn = 0] = a.split(/\s+/).map(Number); return bot.clickWindow(slot, btn, 0) },
-  quit: async () => { await rec.stop(); bot.quit(); }
+  quit: async () => { quitting = true; await rec.stop(); bot.quit() }
 }
 
 const handle = async (line) => {

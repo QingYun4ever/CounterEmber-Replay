@@ -12,9 +12,9 @@
   },
   "flow": [
     {
-      "name": "wait-verify",
+      "name": "verified",
       "waitFor": {
-        "event": "spawn"
+        "event": "ready"
       },
       "timeoutMs": 60000
     },
@@ -23,13 +23,6 @@
       "send": "/server ce-1",
       "waitFor": {
         "event": "configuration"
-      },
-      "timeoutMs": 30000
-    },
-    {
-      "name": "joined",
-      "waitFor": {
-        "event": "spawn"
       },
       "timeoutMs": 30000
     }
@@ -45,5 +38,6 @@
     "autoJoin": true,
     "autoTour": true,
     "tourDwellMs": 1200
-  }
+  },
+  "autoFlow": false
 }
