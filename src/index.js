@@ -16,7 +16,7 @@ const bot = mineflayer.createBot({
 // Attach immediately (sync) so no configuration packet is missed.
 const rec = new Recorder(bot._client, {
   dir: cfg.recordingsDir, serverName: cfg.serverName, version: cfg.version,
-  protocol: require('minecraft-data')(cfg.version).version.version, autoRecord: cfg.autoRecord !== false
+  protocol: require('minecraft-data')(cfg.version).version.version, autoRecord: true
 })
 const flow = new Flow(bot)
 require('./confphase').install(bot._client, { brand: 'vanilla', log: console.log })

@@ -1,0 +1,47 @@
+'use strict'
+// Usage: node tools/inspect.js file.mcpr [version]
+// Prints the phase structure of a .mcpr and flags state problems that crash ReplayMod
+// (e.g. boss bar update without add, play packets before LoginSuccess).
+const AdmZip = require('adm-zip')
+const mcData = require('minecraft-data')
+
+const file = process.argv[2]
+if (!file) { console.error('usage: node tools/inspect.js file.mcpr'); process.exit(1) }
+const zip = new AdmZip(file)
+const meta = JSON.parse(zip.readAsText('metaData.json'))
+const d = mcData(process.argv[3] || meta.mcversion)
+const names = (st) => { const m = d.protocol[st].toClient.types.packet[1][0].type[1].mappings; const o = {}; for (const [k, v] of Object.entries(m)) o[Number(k)] = v; return o }
+const NAMES = { login: names('login'), configuration: names('configuration'), play: names('play') }
+console.log('meta:', JSON.stringify({ mcversion: meta.mcversion, protocol: meta.protocol, duration: meta.duration, generator: meta.generator }))
+console.log('entries:', zip.getEntries().map(e => e.entryName).join(', '))
+if (!meta.protocol) console.log('PROBLEM: metaData has no protocol')
+
+const buf = zip.readFile('recording.tmcpr')
+const vi = (b, o) => { let v = 0; let sh = 0; let k = o; for (;;) { const c = b[k++]; v |= (c & 0x7f) << sh; sh += 7; if (!(c & 0x80)) return [v, k] } }
+let i = 0; let n = 0; let state = 'login'
+const problems = []; const bars = new Set(); const counts = {}
+const BAR = ['ADD', 'REMOVE', 'UPDATE_HEALTH', 'UPDATE_TITLE', 'UPDATE_STYLE', 'UPDATE_FLAGS']
+const log = (n, t, msg) => console.log(`#${n} t=${t}ms ${msg}`)
+while (i < buf.length) {
+  const t = buf.readInt32BE(i); const l = buf.readInt32BE(i + 4); const b = buf.subarray(i + 8, i + 8 + l); i += 8 + l; n++
+  const [id, k] = vi(b, 0)
+  const nm = NAMES[state][id]
+  if (n === 1 && !(state === 'login' && nm === 'success')) problems.push('first packet is not LoginSuccess (ReplayMod will mis-decode everything)')
+  if (!nm) { problems.push(`#${n} unknown ${state} packet id ${id}`); continue }
+  counts[state + '.' + nm] = (counts[state + '.' + nm] || 0) + 1
+  if (state === 'login' && nm === 'success') { log(n, t, 'LoginSuccess'); state = 'configuration'; continue }
+  if (state === 'configuration' && nm === 'finish_configuration') { log(n, t, 'finish_configuration -> play'); state = 'play'; continue }
+  if (state === 'play') {
+    if (nm === 'start_configuration') { log(n, t, 'start_configuration'); state = 'configuration'; bars.clear(); continue }
+    if (nm === 'login') { log(n, t, 'login (join game)'); bars.clear() }
+    if (nm === 'boss_bar') {
+      const u = b.subarray(k, k + 16).toString('hex'); const [a] = vi(b, k + 16)
+      if (a === 0) bars.add(u)
+      else if (!bars.has(u)) problems.push(`#${n} t=${t}ms boss_bar ${BAR[a]} for ${u.slice(0, 8)} without ADD  <-- crashes ReplayMod`)
+      if (a === 1) bars.delete(u)
+    }
+  }
+}
+console.log('packets:', n, '| final state:', state)
+console.log('top:', Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 8).map(e => e.join('=')).join(' '))
+console.log(problems.length ? 'PROBLEMS:\n  ' + problems.slice(0, 20).join('\n  ') : 'no structural problems found')
