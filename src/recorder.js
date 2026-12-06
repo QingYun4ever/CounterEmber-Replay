@@ -199,6 +199,7 @@ class Recorder {
     this.writer = null
     const keep = this.keep
     this.keep = false
+    w.markers = this.markers
     for (const rec of packs) {
       const m = await rec.promise
       if (m) w.addResourcePack(rec.requestId, m.sha1, m.file)

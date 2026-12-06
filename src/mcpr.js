@@ -18,6 +18,7 @@ class McprWriter {
     this.crc = 0
     this.files = [] // extra { name, file } entries (resource packs)
     this.packIndex = {}
+    this.markers = [] // [{ t (ms), name }]
   }
 
   addResourcePack (requestId, sha1, file) {
@@ -45,7 +46,7 @@ class McprWriter {
         zip.addFile(this.tmp, 'recording.tmcpr')
         zip.addBuffer(Buffer.from(String(this.crc >>> 0)), 'recording.tmcpr.crc32')
         zip.addBuffer(Buffer.from('{"requiredMods":[]}'), 'mods.json')
-        zip.addBuffer(Buffer.from('[]'), 'markers.json')
+        zip.addBuffer(Buffer.from(JSON.stringify(this.markers.map(m => ({ name: m.name, time: m.t, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 })))), 'markers.json')
         if (this.files.length) {
           zip.addBuffer(Buffer.from(JSON.stringify(this.packIndex)), 'resourcepack/index.json')
           for (const f of this.files) zip.addFile(f.file, f.name, { compress: false }) // packs are zips already

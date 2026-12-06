@@ -88,7 +88,7 @@ class Camera {
         const p = list[i++ % list.length]
         const ok = await this.tp(p)
         if (!running) break
-        if (ok) { this.seen.set(p.name, Date.now()); this.tourInfo.target = p.name; await sleep(dwellMs) } else this.cool.set(p.name, Date.now() + cooldownMs)
+        if (ok) { this.seen.set(p.name, Date.now()); this.tourInfo.target = p.name; await sleep(list.length === 1 ? Math.max(dwellMs, 5000) : dwellMs) } // a lone target does not need re-teleporting every second else this.cool.set(p.name, Date.now() + cooldownMs)
       }
     }
     loop().catch(e => this.log('[camera] tour error: ' + e.message))

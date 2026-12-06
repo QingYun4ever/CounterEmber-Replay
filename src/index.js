@@ -71,12 +71,27 @@ bot.on('game', syncPhysics); bot.on('spawn', syncPhysics)
 bot.once('login', () => { if (cfg.autoFlow === true && cfg.flow && cfg.flow.length) flow.run(cfg.flow).catch(e => console.warn('[flow] ' + e.message)) })
 bot.on('login', () => { if (mcfg.autoPoll !== false) matches.pollSoon(mcfg.pollDelayMs || 20000) })
 matches.on('joined', (id) => {
-  // joining a match = this file is worth keeping
-  try { console.log('[rec] ' + rec.begin((matches.list.find(m => m.id === id) || {}).map || 'match')) } catch (e) { console.warn('[rec] ' + e.message) }
   camera.resetCooldowns()
+  // keep the recording only once we really are spectating (a join can fail or the match can end within seconds)
+  setTimeout(() => {
+    if (matches.current !== id || matches.location !== 'match') return
+    const m = matches.list.find(x => x.id === id) || {}
+    try { console.log('[rec] ' + rec.begin(m.map || 'match')) } catch (e) { console.warn('[rec] ' + e.message) }
+    rec.mark(`join ${m.map || ''} ${m.mode || ''} ${id.slice(0, 8)}`.trim())
+  }, 7000)
   if (autoTour) setTimeout(() => { if (matches.current === id && !camera.tourInfo.running) camera.tour({ dwellMs: tourDwell }) }, 4000)
 })
-matches.on('left', () => camera.stopTour())
+matches.on('left', (why) => {
+  camera.stopTour()
+  if (rec.recording) rec.mark('left: ' + why)
+  // A recording that spans many matches gets big and cannot be opened until it is sealed: after a match, once the file is
+  // older than rotateAfterMs, save it and reconnect (supervisor) to start a clean one.
+  const limit = mcfg.rotateAfterMs ?? 45 * 60000
+  if (limit > 0 && rec.recording && rec.keep && rec.info().durationMs > limit && why !== 'server switch') {
+    console.log('[rec] rotating: saving the recording and reconnecting for a clean one')
+    setTimeout(async () => { await rec.stop(); bot.quit() }, 3000)
+  }
+})
 bot.on('spawn', () => console.log('[bot] spawn at', bot.entity.position, 'gm', bot.game.gameMode))
 bot.on('message', (m) => console.log('[chat]', m.toString()))
 bot.on('kicked', (r) => console.log('[kicked]', JSON.stringify(r)))

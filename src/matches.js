@@ -21,6 +21,7 @@ class Matches extends EventEmitter {
     this._waiters = []
     this._missing = 0
     this._pollTimer = null
+    this.banned = new Map() // match id -> do not auto-join again before (a match we were just thrown out of can linger in the list)
     bot.on('message', (m) => this._onMessage(m))
     bot._client.on('state', (n) => { if (n === 'configuration') this._left('server switch') })
     // Spectator = in a match, anything else = lobby. If the server puts us back into a normal game mode while we think
@@ -59,6 +60,7 @@ class Matches extends EventEmitter {
   _left (why) {
     if (!this.current) return
     console.log(`[matches] left ${this.current.slice(0, 8)} (${why})`)
+    this.banned.set(this.current, Date.now() + 90000)
     this.current = null
     this._missing = 0
     this.emit('left', why)
@@ -104,6 +106,7 @@ class Matches extends EventEmitter {
     return `joining ${m.id}`
   }
 
+
   // A manual `/ce game spectate <id>` typed through `say` should count as our current match.
   noteChat (text) {
     const m = String(text).match(/^\/ce game spectate\s+([0-9a-f-]{36})/)
@@ -113,7 +116,9 @@ class Matches extends EventEmitter {
   async tick () {
     const l = await this.refresh()
     console.log(`[matches] poll -> ${l.length} match(es), current ${this.current ? this.current.slice(0, 8) : 'none'}`)
-    if (this.auto && !this.current && this.list.length && Date.now() - this.lastJoinAt > 10000) this.join(0)
+    const now = Date.now()
+    const next = this.list.find(m => (this.banned.get(m.id) || 0) < now)
+    if (this.auto && !this.current && next && now - this.lastJoinAt > 10000) this.join(next.id)
   }
 
   setPolling (on, ms) {
