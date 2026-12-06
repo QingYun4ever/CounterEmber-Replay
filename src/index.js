@@ -79,7 +79,11 @@ const commands = {
   join: (a) => { const m = /^\d+$/.test(a) ? matches[+a] : { id: a }; if (!m) throw new Error('no such match; run `say /ce game list` first'); bot.chat(`/ce game spectate ${m.id}`); return `joining ${m.id}` },
   roster: () => camera.roster(),
   entities: () => Object.values(bot.entities).filter(e => e.type === 'player' || e.type === 'other').map(e => ({ id: e.id, type: e.type, name: e.username || e.name, d: Math.round(e.position.distanceTo(bot.entity.position)) })),
-  tp: (a) => camera.tp(a).then(ok => ok ? 'teleported' : 'no teleport (not in this world, or the plugin blocked it)'),
+  tp: (a) => {
+    const p = camera.find(a)
+    if (!p) return `no player '${a}' in the tab list (the bot itself is '${bot.username}'). Try: roster`
+    return camera.tp(p).then(ok => ok ? `teleported next to ${p.name}` : `sent spectate to ${p.name} but the server did not move us (other world, or the plugin blocks it)`)
+  },
   fly: (a) => { const [x, y, z, s] = a.split(/\s+/).map(Number); return camera.fly(x, y, z, s || 40) },
   tour: (a) => a === 'stop' ? camera.stopTour() : camera.tour({ dwellMs: Number(a) || 1200 }),
   'camera stats': () => camera.stats,
