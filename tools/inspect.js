@@ -5,6 +5,7 @@
 const AdmZip = require('adm-zip')
 const mcData = require('minecraft-data')
 
+const { createDeserializer } = require('minecraft-protocol/src/transforms/serializer')
 const file = process.argv[2]
 if (!file) { console.error('usage: node tools/inspect.js file.mcpr'); process.exit(1) }
 const zip = new AdmZip(file)
@@ -17,6 +18,10 @@ console.log('entries:', zip.getEntries().map(e => e.entryName).join(', '))
 if (!meta.protocol) console.log('PROBLEM: metaData has no protocol')
 
 const buf = zip.readFile('recording.tmcpr')
+// Strict check: decode every packet with the real protocol decoder; flag unreadable ones and trailing bytes.
+const DES = {}
+const deser = (st) => DES[st] || (DES[st] = createDeserializer({ state: st, isServer: false, version: meta.mcversion, noErrorLogging: true }))
+let bad = 0
 const vi = (b, o) => { let v = 0; let sh = 0; let k = o; for (;;) { const c = b[k++]; v |= (c & 0x7f) << sh; sh += 7; if (!(c & 0x80)) return [v, k] } }
 let i = 0; let n = 0; let state = 'login'
 const problems = []; const bars = new Set(); const counts = {}
@@ -29,6 +34,13 @@ while (i < buf.length) {
   if (n === 1 && !(state === 'login' && nm === 'success')) problems.push('first packet is not LoginSuccess (ReplayMod will mis-decode everything)')
   if (!nm) { problems.push(`#${n} unknown ${state} packet id ${id}`); continue }
   counts[state + '.' + nm] = (counts[state + '.' + nm] || 0) + 1
+  try {
+    const r = deser(state).parsePacketBuffer(b)
+    if (r.metadata.size !== b.length) throw new Error(`decoder read ${r.metadata.size} of ${b.length} bytes (${b.length - r.metadata.size} trailing)`)
+  } catch (e) {
+    if (++bad <= 10) problems.push(`#${n} t=${t}ms ${state}.${nm} (id ${id}, ${l} bytes) DOES NOT DECODE: ${String(e.message).split('\n')[0].slice(0, 140)}`)
+  }
+  if (state === 'play' && nm === 'bundle_delimiter' && l !== 1) problems.push(`#${n} bundle_delimiter has ${l} bytes (must be 1)`)
   if (state === 'login' && nm === 'success') { log(n, t, 'LoginSuccess'); state = 'configuration'; continue }
   if (state === 'configuration' && nm === 'finish_configuration') { log(n, t, 'finish_configuration -> play'); state = 'play'; continue }
   if (state === 'play') {
@@ -42,6 +54,7 @@ while (i < buf.length) {
     }
   }
 }
+console.log('undecodable packets:', bad)
 console.log('packets:', n, '| final state:', state)
 console.log('top:', Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 8).map(e => e.join('=')).join(' '))
 const KEY = ['configuration.registry_data', 'configuration.tags', 'configuration.add_resource_pack', 'play.login', 'play.respawn', 'play.map_chunk', 'play.unload_chunk', 'play.update_view_position', 'play.update_view_distance', 'play.game_state_change', 'play.position', 'play.spawn_entity', 'play.named_entity_spawn', 'play.player_info', 'play.entity_metadata', 'play.entity_teleport', 'play.rel_entity_move', 'play.chat', 'play.system_chat']
