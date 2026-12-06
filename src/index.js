@@ -95,7 +95,13 @@ matches.on('left', (why) => {
 bot.on('spawn', () => console.log('[bot] spawn at', bot.entity.position, 'gm', bot.game.gameMode))
 bot.on('message', (m) => console.log('[chat]', m.toString()))
 bot.on('kicked', (r) => console.log('[kicked]', JSON.stringify(r)))
-bot.on('error', (e) => console.log('[error]', e.message))
+let everLoggedIn = false
+bot.on('login', () => { everLoggedIn = true })
+bot.on('error', (e) => {
+  console.log('[error]', e.message)
+  // auth/connect failures never emit 'end': leave so the supervisor retries (with backoff)
+  if (!everLoggedIn) setTimeout(() => process.exit(1), 1000)
+})
 let quitting = false
 bot.on('end', async (r) => { console.log('[end]', r); await rec.stop(); process.exit(quitting ? 0 : 1) }) // non-zero: src/supervisor.js reconnects
 
