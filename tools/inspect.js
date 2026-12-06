@@ -44,4 +44,8 @@ while (i < buf.length) {
 }
 console.log('packets:', n, '| final state:', state)
 console.log('top:', Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 8).map(e => e.join('=')).join(' '))
+const KEY = ['configuration.registry_data', 'configuration.tags', 'configuration.add_resource_pack', 'play.login', 'play.respawn', 'play.map_chunk', 'play.unload_chunk', 'play.update_view_position', 'play.update_view_distance', 'play.game_state_change', 'play.position', 'play.spawn_entity', 'play.named_entity_spawn', 'play.player_info', 'play.entity_metadata', 'play.entity_teleport', 'play.rel_entity_move', 'play.chat', 'play.system_chat']
+console.log('key packets:', KEY.map(k => `${k.replace(/^(configuration|play)\./, '')}=${counts[k] || 0}`).join(' '))
+const packs = zip.getEntries().filter(e => e.entryName.startsWith('resourcepack/') && e.entryName.endsWith('.zip')).length
+console.log('embedded resource packs:', packs, '| index.json:', zip.getEntry('resourcepack/index.json') ? zip.readAsText('resourcepack/index.json') : 'MISSING')
 console.log(problems.length ? 'PROBLEMS:\n  ' + problems.slice(0, 20).join('\n  ') : 'no structural problems found')
