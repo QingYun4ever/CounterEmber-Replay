@@ -3,17 +3,34 @@
 const http = require('http')
 const fs = require('fs')
 const path = require('path')
+const crypto = require('crypto')
 
 const LOCAL = new Set(['127.0.0.1', 'localhost', '[::1]'])
 
-function startWebUI ({ port, getState, handle, logger, recordingsDir }) {
+const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1'])
+
+// Token for non-loopback binds: config value, else a random one kept in <tokenFile> so the URL survives restarts.
+function resolveToken (host, token, tokenFile) {
+  if (token) return String(token)
+  if (LOOPBACK.has(host)) return null
+  try { const t = fs.readFileSync(tokenFile, 'utf8').trim(); if (t) return t } catch (e) { /* create */ }
+  const t = crypto.randomBytes(18).toString('base64url')
+  fs.mkdirSync(path.dirname(tokenFile), { recursive: true })
+  fs.writeFileSync(tokenFile, t + '\n', { mode: 0o600 })
+  return t
+}
+const same = (a, b) => { const x = Buffer.from(String(a)); const y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y) }
+
+function startWebUI ({ port, host = '127.0.0.1', token, tokenFile = './.auth/webui-token', getState, handle, logger, recordingsDir }) {
+  token = resolveToken(host, token, tokenFile)
   const page = path.join(__dirname, '..', 'web', 'index.html')
   const clients = new Set()
   const send = (res, event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
 
   // A web page in the user's browser must not be able to drive the bot (CSRF / DNS rebinding).
   const trusted = (req) => {
-    if (!LOCAL.has((req.headers.host || '').replace(/:\d+$/, ''))) return false
+    // With a token the secret is the protection (the Host may be any name/IP); without one only loopback names pass.
+    if (!token && !LOCAL.has((req.headers.host || '').replace(/:\d+$/, ''))) return false
     if (req.headers.origin) { try { return new URL(req.headers.origin).host === req.headers.host } catch (e) { return false } }
     return true
   }
@@ -27,6 +44,15 @@ function startWebUI ({ port, getState, handle, logger, recordingsDir }) {
   const server = http.createServer(async (req, res) => {
     if (!trusted(req)) { res.writeHead(403); return res.end('forbidden') }
     const url = new URL(req.url, 'http://x')
+    if (token) {
+      const cookie = ((req.headers.cookie || '').match(/(?:^|;\s*)rb_token=([^;]+)/) || [])[1]
+      const given = url.searchParams.get('token') || req.headers['x-token'] || (cookie && decodeURIComponent(cookie))
+      if (!given || !same(given, token)) { res.writeHead(401, { 'content-type': 'text/plain; charset=utf-8' }); return res.end('401: open the URL with ?token=… (printed at startup, also in the log)') }
+      if (url.searchParams.get('token')) { // first visit: remember it in a cookie and drop it from the address bar
+        res.writeHead(302, { 'set-cookie': `rb_token=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`, location: url.pathname })
+        return res.end()
+      }
+    }
     try {
       if (req.method === 'GET' && url.pathname === '/') {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
@@ -74,7 +100,10 @@ function startWebUI ({ port, getState, handle, logger, recordingsDir }) {
   logger.on('entry', (e) => { for (const c of clients) send(c, 'log', e) })
   setInterval(() => { if (clients.size) { const s = getState(); for (const c of clients) send(c, 'state', s) } }, 1000)
   server.on('error', (e) => console.warn('[webui] ' + e.message))
-  server.listen(port, '127.0.0.1', () => console.log(`[webui] http://127.0.0.1:${port}`))
+  server.listen(port, host, () => {
+    const shown = host === '0.0.0.0' || host === '::' ? '<this-machine-ip>' : host
+    console.log(`[webui] http://${shown}:${port}/${token ? '?token=' + token : ''}${token ? '  (plain http: the token is visible on the network)' : ''}`)
+  })
   return server
 }
 

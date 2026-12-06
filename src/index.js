@@ -130,4 +130,4 @@ const getState = () => ({
   camera: { tour: camera.tourInfo, dwellMs: tourDwell, stats: camera.stats, roster: camera.roster() },
   logFile: logger.file
 })
-if (cfg.webui?.enabled !== false) startWebUI({ port: cfg.webui?.port || 8780, getState, handle, logger, recordingsDir: cfg.recordingsDir })
+if (cfg.webui?.enabled !== false) startWebUI({ port: cfg.webui?.port || 8780, host: cfg.webui?.host || '127.0.0.1', token: cfg.webui?.token, tokenFile: require('path').join(cfg.profilesFolder || './.auth', 'webui-token'), getState, handle, logger, recordingsDir: cfg.recordingsDir })
