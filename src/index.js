@@ -33,6 +33,7 @@ let autoTour = mcfg.autoTour !== false
 let tourDwell = mcfg.tourDwellMs || 1200
 const startedAt = Date.now()
 require('./confphase').install(bot._client, { brand: 'vanilla', log: console.log })
+require('./verify').install(bot._client)
 
 // --- connection diagnostics ---
 console.log(`[net] connecting ${cfg.host}:${cfg.port || 25565} as ${cfg.username} (v${cfg.version})`)
