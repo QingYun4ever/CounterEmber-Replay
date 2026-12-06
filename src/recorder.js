@@ -1,4 +1,5 @@
 'use strict'
+const fs = require('fs')
 const path = require('path')
 const { McprWriter } = require('./mcpr')
 
@@ -21,6 +22,8 @@ class Recorder {
     this.want = false
     this.part = 0
     this.label = 'rec'
+    this.keep = false
+    this.file = null
     client.on('packet', (data, meta, buf) => this._onPacket(data, meta, buf))
     client.on('state', (n) => { if (n === 'configuration') this._onConfigStart() })
   }
@@ -32,7 +35,7 @@ class Recorder {
   _onConfigStart () {
     // New server / transfer: stale world state must not be replayed as a prefix.
     this.epoch = this._freshEpoch()
-    // Server switch: seal the current file; if recording is wanted, continue in a new file.
+    // Server switch: seal the current file (discarded unless kept) and begin a fresh, complete one.
     if (this.writer) this._seal().catch(console.error)
     if (this.want || this.opts.autoRecord) this._pendingAuto = true
   }
@@ -62,9 +65,8 @@ class Recorder {
 
   // withLiveConfig=true: config packets are arriving right now, so they are written live, not as prefix.
   start (label = 'rec', live = false) {
-    this.want = true
-    this.label = label
     if (this.writer) return null
+    this.keep = this.want
     const stamp = new Date().toISOString().replace(/[:.]/g, '-')
     const file = path.join(this.opts.dir, `${stamp}_${label}${this.part ? '_p' + this.part : ''}.mcpr`)
     this.writer = new McprWriter(file, {
@@ -95,15 +97,34 @@ class Recorder {
       for (const b of this.epoch.config) this.writer.write(0, b)
     }
     this.markers = []
-    console.log('[rec] start ->', file)
+    this.file = file
+    console.log('[rec] start ->', file, this.keep ? '(kept)' : '(temporary until rec start)')
     return file
   }
 
   mark (name) { this.markers.push({ t: Date.now() - this.t0, name }); return this.markers.length }
 
+  // `rec start`: keep the file currently being recorded (it began at the server switch, so it is complete).
+  begin (label = 'rec') {
+    this.want = true
+    this.label = label
+    if (this.writer) {
+      this.keep = true
+      this.mark('start:' + label)
+      return `keeping current file (recording since the last server switch): ${this.file}`
+    }
+    // Not recording yet (autoRecord off): fall back to mid-stream prefix. World state may be incomplete!
+    console.warn('[rec] WARNING: starting mid-stream; boss bars/scoreboards/entities from before now are missing -> ReplayMod may crash')
+    this.start(label, false)
+    this.keep = true
+    return this.file
+  }
+
   async stop () {
+    if (!this.writer) { this.want = false; return null }
     this.want = false
     this._pendingAuto = false
+    this.keep = true
     return this._seal()
   }
 
@@ -112,7 +133,10 @@ class Recorder {
     this.part++
     const w = this.writer
     this.writer = null
+    const keep = this.keep
+    this.keep = false
     const f = await w.finish()
+    if (!keep) { fs.unlink(f, () => {}); console.log('[rec] discarded temporary', path.basename(f)); return null }
     console.log('[rec] saved', f, `(${w.count} packets, ${(w.lastTime / 1000).toFixed(1)}s)`)
     return f
   }

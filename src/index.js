@@ -16,7 +16,7 @@ const bot = mineflayer.createBot({
 // Attach immediately (sync) so no configuration packet is missed.
 const rec = new Recorder(bot._client, {
   dir: cfg.recordingsDir, serverName: cfg.serverName, version: cfg.version,
-  protocol: require('minecraft-data')(cfg.version).version.version, autoRecord: cfg.autoRecord
+  protocol: require('minecraft-data')(cfg.version).version.version, autoRecord: cfg.autoRecord !== false
 })
 const flow = new Flow(bot)
 require('./confphase').install(bot._client, { brand: 'vanilla', log: console.log })
@@ -53,12 +53,12 @@ bot.on('end', async (r) => { console.log('[end]', r); await rec.stop(); process.
 const commands = {
   say: (a) => bot.chat(a),
   flow: () => flow.run(cfg.flow || []),
-  'rec start': (a) => rec.start(a || 'rec') || 'already recording',
+  'rec start': (a) => rec.begin(a || 'rec'),
   'rec stop': async () => (await rec.stop()) || 'not recording',
   'rec mark': (a) => rec.mark(a),
   status: () => ({
     pos: bot.entity?.position, gm: bot.game?.gameMode, dim: bot.game?.dimension,
-    recording: rec.recording, players: Object.keys(bot.players),
+    recording: rec.recording, kept: rec.keep, players: Object.keys(bot.players),
     chunksCached: rec.epoch.chunks.size, configPkts: rec.epoch.config.length
   }),
   players: () => Object.values(bot.players).map(p => ({ name: p.username, gm: p.gamemode, ent: !!p.entity })),

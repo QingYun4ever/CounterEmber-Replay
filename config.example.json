@@ -6,7 +6,7 @@
   "profilesFolder": "./.auth",
   "serverName": "example",
   "recordingsDir": "./recordings",
-  "autoRecord": false,
+  "autoRecord": true,
   "control": { "wsPort": 8765 },
   "flow": [
     { "name": "wait-verify", "waitFor": { "event": "spawn" }, "timeoutMs": 60000 },
