@@ -7,7 +7,9 @@ const { McprWriter } = require('./mcpr')
 const DROP = new Set([
   'keep_alive', 'ping', 'ping_response', 'disconnect', 'resource_pack_send', 'add_resource_pack',
   'remove_resource_pack', 'cookie_request', 'store_cookie', 'transfer', 'custom_report_details',
-  'server_links', 'login_play', 'common_ping'
+  'server_links', 'login_play', 'common_ping',
+  // ReplayMod's own recordings never contain these (verified against a real 2.6.23 recording):
+  'select_known_packs', 'feature_flags'
 ])
 // 'login' in play state IS needed (join game) -- do not drop. (login_play above is a no-op alias guard.)
 
@@ -48,6 +50,7 @@ class Recorder {
     if (meta.state === 'login' && meta.name === 'success') { this.loginSuccess = buf; return }
     if (meta.state !== 'configuration' && meta.state !== 'play') return
     if (DROP.has(meta.name)) return
+    if (meta.name === 'custom_payload' && data && data.channel === 'minecraft:brand') return
     const e = this.epoch
     if (meta.state === 'configuration') {
       e.config.push(buf)
