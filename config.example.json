@@ -1,0 +1,16 @@
+{
+  "host": "play.example.net",
+  "port": 25565,
+  "version": "1.21.11",
+  "username": "your-ms-account@example.com",
+  "profilesFolder": "./.auth",
+  "serverName": "example",
+  "recordingsDir": "./recordings",
+  "autoRecord": false,
+  "control": { "wsPort": 8765 },
+  "flow": [
+    { "name": "wait-verify", "waitFor": { "event": "spawn" }, "timeoutMs": 60000 },
+    { "name": "to-subserver", "send": "/server ce-1", "waitFor": { "event": "configuration" }, "timeoutMs": 30000 },
+    { "name": "joined", "waitFor": { "event": "spawn" }, "timeoutMs": 30000 }
+  ]
+}
