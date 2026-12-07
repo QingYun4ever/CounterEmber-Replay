@@ -1,4 +1,6 @@
 'use strict'
+// ReplayMod (replaystudio AbstractReplayFile.getMarkers) wants {realTimestamp, value:{name, position:{x,y,z,yaw,pitch,roll}}}
+const markerJson = (name, t) => ({ realTimestamp: t, value: { name, position: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 } } })
 // ReplayMod .mcpr writer: zip { recording.tmcpr, metaData.json }
 // recording.tmcpr = repeated [int32BE timeMs][int32BE len][packetId varint + payload]
 const fs = require('fs')
@@ -46,7 +48,7 @@ class McprWriter {
         zip.addFile(this.tmp, 'recording.tmcpr')
         zip.addBuffer(Buffer.from(String(this.crc >>> 0)), 'recording.tmcpr.crc32')
         zip.addBuffer(Buffer.from('{"requiredMods":[]}'), 'mods.json')
-        zip.addBuffer(Buffer.from(JSON.stringify(this.markers.map(m => ({ name: m.name, time: m.t, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 })))), 'markers.json')
+        zip.addBuffer(Buffer.from(JSON.stringify(this.markers.map(m => markerJson(m.name, m.t)))), 'markers.json')
         if (this.files.length) {
           zip.addBuffer(Buffer.from(JSON.stringify(this.packIndex)), 'resourcepack/index.json')
           for (const f of this.files) zip.addFile(f.file, f.name, { compress: false }) // packs are zips already
