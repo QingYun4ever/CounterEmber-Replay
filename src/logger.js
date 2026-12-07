@@ -2,6 +2,7 @@
 // Central log: every console.log/warn/error is captured, classified, written to logs/<stamp>.log and kept in a
 // ring buffer for the web UI. The terminal only shows entries at or above `consoleLevel` (default info), so
 // connection/protocol chatter ([net], [cfg<-]...) is stored but hidden.
+const time = require('./time')
 const fs = require('fs')
 const path = require('path')
 const util = require('util')
@@ -18,7 +19,7 @@ class Logger extends EventEmitter {
     this.nextId = 1
     this.orig = { log: console.log, warn: console.warn, error: console.error }
     fs.mkdirSync(dir, { recursive: true })
-    this.file = path.join(dir, new Date().toISOString().replace(/[:.]/g, '-') + '.log')
+    this.file = path.join(dir, time.stamp() + '.log')
     this.out = fs.createWriteStream(this.file, { flags: 'a' })
     console.log = (...a) => this.add('log', a)
     console.warn = (...a) => this.add('warn', a)
@@ -35,7 +36,7 @@ class Logger extends EventEmitter {
     const e = { id: this.nextId++, t: Date.now(), level, tag, msg }
     this.ring.push(e)
     if (this.ring.length > this.max) this.ring.shift()
-    this.out.write(`${new Date(e.t).toISOString()} ${level.toUpperCase().padEnd(5)} ${msg}\n`)
+    this.out.write(`${time.fmt(e.t)} ${level.toUpperCase().padEnd(5)} ${msg}\n`)
     if (LEVELS[level] >= this.consoleMin) (this.orig[kind === 'error' ? 'error' : kind === 'warn' ? 'warn' : 'log'])(msg)
     this.emit('entry', e)
   }

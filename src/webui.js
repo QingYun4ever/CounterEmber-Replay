@@ -68,8 +68,23 @@ function startWebUI ({ port, host = '127.0.0.1', token, tokenFile = './.auth/web
       }
       if (req.method === 'GET' && url.pathname === '/api/recordings') {
         const dir = recordingsDir || './recordings'
-        const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.endsWith('.mcpr')).map(f => { const st = fs.statSync(path.join(dir, f)); return { name: f, size: st.size, mtime: st.mtimeMs } }).sort((a, b) => b.mtime - a.mtime) : []
+        const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.endsWith('.mcpr')).map(f => {
+          const st = fs.statSync(path.join(dir, f))
+          let meta = null
+          try { meta = JSON.parse(fs.readFileSync(path.join(dir, f + '.json'), 'utf8')) } catch (e) { /* no sidecar: older file */ }
+          return { name: f, size: st.size, mtime: st.mtimeMs, meta }
+        }).sort((a, b) => b.mtime - a.mtime) : []
         return json(res, 200, files)
+      }
+      // Downloads: /api/rec/<file>.mcpr and /api/rec/<file>.mcpr.json (plain names only, no paths)
+      if (req.method === 'GET' && url.pathname.startsWith('/api/rec/')) {
+        const name = decodeURIComponent(url.pathname.slice(9))
+        if (!/^[A-Za-z0-9_.+-]+\.mcpr(\.json)?$/.test(name)) { res.writeHead(400); return res.end('bad name') }
+        const f = path.join(recordingsDir || './recordings', name)
+        if (!fs.existsSync(f)) { res.writeHead(404); return res.end('not found') }
+        const json_ = name.endsWith('.json')
+        res.writeHead(200, { 'content-type': json_ ? 'application/json; charset=utf-8' : 'application/octet-stream', 'content-length': fs.statSync(f).size, 'content-disposition': `attachment; filename="${name}"` })
+        return fs.createReadStream(f).pipe(res)
       }
       if (req.method === 'GET' && url.pathname === '/api/events') {
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' })

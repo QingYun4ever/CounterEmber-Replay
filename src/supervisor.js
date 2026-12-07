@@ -1,5 +1,6 @@
 'use strict'
 // Keeps the bot running: restarts it after a crash, kick or disconnect (exit code != 0). `quit` (exit 0) stops for good.
+require('./time')
 const { spawn } = require('child_process')
 const path = require('path')
 const cfg = process.argv[2] || 'config.json'

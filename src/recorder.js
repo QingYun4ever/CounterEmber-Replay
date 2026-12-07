@@ -128,7 +128,7 @@ class Recorder {
   start (label = 'rec', live = false) {
     if (this.writer) return null
     this.keep = this.want
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+    const stamp = require('./time').stamp()
     const file = path.join(this.opts.dir, `${stamp}_${label}${this.part ? '_p' + this.part : ''}.mcpr`)
     this.writer = new McprWriter(file, {
       singleplayer: false,

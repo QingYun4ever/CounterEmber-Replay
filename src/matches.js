@@ -14,6 +14,7 @@ class Matches extends EventEmitter {
     this.polling = false
     this.pollMs = opts.pollMs || 15000
     this.auto = opts.auto !== false // join the first match whenever we are not in one
+    this.modes = opts.modes || ['bomb_defusal'] // only these game modes are auto-joined (practice rooms are skipped)
     this.lastRefresh = 0
     this.lastJoinAt = 0
     this._batch = new Map()
@@ -115,11 +116,19 @@ class Matches extends EventEmitter {
     if (m) { this.current = m[1]; this.lastJoinAt = Date.now(); this.emit('joined', m[1]) }
   }
 
+  wanted (m) { return this.modes.includes(m.mode) }
+
   async tick () {
     const l = await this.refresh()
     console.log(`[matches] poll -> ${l.length} match(es), current ${this.current ? this.current.slice(0, 8) : 'none'}`)
     const now = Date.now()
-    const next = this.list.find(m => (this.banned.get(m.id) || 0) < now && m.ct + m.t > 0) // an empty match cannot be spectated
+    // The server parks us as a spectator in a practice room after a (re)login; a second spectate is refused from there.
+    if (this.location === 'spectating' && now - this.lastJoinAt > 10000) {
+      console.log('[matches] parked in a match we did not choose -> /ce hub')
+      this.bot.chat('/ce hub')
+      await sleep(3000)
+    }
+    const next = this.list.find(m => this.wanted(m) && (this.banned.get(m.id) || 0) < now && m.ct + m.t > 0) // an empty match cannot be spectated
     if (this.auto && !this.current && next && now - this.lastJoinAt > 10000) this.join(next.id)
   }
 

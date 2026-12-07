@@ -59,3 +59,10 @@ the `quit` command stops it for good. With `"autoFlow": true` the `flow` runs af
 verification is over (`waitFor: {event: "ready"}`), then `/server ce-1`. Lobby wandering and "scare" (`idle`/`scare` commands,
 `idle` config block) run only in a normal game mode; `src/guard.js` drops packets that are invalid for the current protocol state
 (mineflayer kept sending play packets during a `/server` switch, which got us kicked with "An internal error occurred").
+
+## Match details, downloads, time zone
+
+- All times (logs, file names, web UI) are Asia/Shanghai (UTC+8), whatever the machine's time zone is (`src/time.js`).
+- Only game modes in `matches.modes` (default `bomb_defusal`) are auto-joined; `practice` rooms are skipped. If the server parks the bot in a room it did not choose, the bot sends `/ce hub` first (the server refuses a second spectate).
+- Next to every recording `X.mcpr` there is `X.mcpr.json`: for each match in the file the map/mode, start/end time, duration, offsets into the recording, players seen (name, team), all match chat, and the chat around the end of the match (rating/summary lines). The web UI lists them under "录像文件" and offers downloads (`/api/rec/<file>.mcpr` and `.json`).
+- The camera tour only teleports to players of the match (team prefix `matches.tourTeamPrefix`, default `ember_`); teleporting to someone in the lobby made the server throw the bot out of the match.

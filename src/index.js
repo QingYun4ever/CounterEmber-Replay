@@ -1,4 +1,5 @@
 'use strict'
+require('./time') // TZ=Asia/Shanghai before anything formats a date
 const fs = require('fs')
 const mineflayer = require('mineflayer')
 const { Recorder } = require('./recorder')
@@ -21,6 +22,14 @@ const bot = mineflayer.createBot({
   onMsaCode: (c) => console.log(`[auth] open ${c.verification_uri} and enter code ${c.user_code}`),
   brand: 'vanilla', viewDistance: cfg.viewDistance || 32, connectTimeout: 20000, checkTimeoutInterval: 120000, hideErrors: false
 })
+// Leftovers of killed runs (never sealed): tiny ones are junk and are removed, big ones are kept for manual recovery.
+try {
+  const dir = cfg.recordingsDir || './recordings'
+  for (const f of fs.readdirSync(dir).filter(f => f.endsWith('.part'))) {
+    const st = fs.statSync(require('path').join(dir, f))
+    if (st.size < 20e6) { fs.unlinkSync(require('path').join(dir, f)); console.log('[rec] removed unsealed leftover ' + f) }
+  }
+} catch (e) { /* no recordings dir yet */ }
 // Attach immediately (sync) so no configuration packet is missed.
 const rec = new Recorder(bot._client, {
   dir: cfg.recordingsDir, serverName: cfg.serverName, version: cfg.version,
@@ -28,8 +37,9 @@ const rec = new Recorder(bot._client, {
 })
 const camera = new Camera(bot)
 const mcfg = cfg.matches || {}
-const matches = new Matches(bot, { pollMs: mcfg.pollMs || 15000, auto: mcfg.autoJoin !== false })
+const matches = new Matches(bot, { pollMs: mcfg.pollMs || 15000, auto: mcfg.autoJoin !== false, modes: mcfg.modes })
 let autoTour = mcfg.autoTour !== false
+const matchlog = new (require('./matchlog').MatchLog)({ bot, camera, rec, matches })
 const idle = new Idle(bot, cfg.idle || {})
 const flow = new Flow(bot, console.log, { ready: () => Date.now() > idle.readyAt })
 idle.start()
@@ -47,8 +57,10 @@ c.on('state', (n, o) => console.log(`[net] state ${o} -> ${n}`))
 c.on('login', (d) => console.log('[net] join: server view distance', d.viewDistance, 'simulation', d.simulationDistance, '(requested', cfg.viewDistance || 32 + ')'))
 c.on('update_view_distance', (d) => console.log('[net] server set view distance ->', d.viewDistance))
 c.on('session', () => console.log('[net] session ok (auth done)'))
+let cmdNodes = null
 c.on('packet', (d, m) => {
   pkts++
+  if (m.name === 'declare_commands' && m.state === 'play') cmdNodes = d.nodes
   if (m.state === 'configuration' && m.name !== 'registry_data') {
     const brief = JSON.stringify(d, (k, v) => (typeof v === 'string' && v.length > 120 ? v.slice(0, 120) + '...' : v))
     console.log(`[cfg<-] ${m.name} ${brief.length > 300 ? brief.slice(0, 300) + '...' : brief}`)
@@ -71,25 +83,28 @@ bot.on('game', syncPhysics); bot.on('spawn', syncPhysics)
 bot.once('login', () => { if (cfg.autoFlow === true && cfg.flow && cfg.flow.length) flow.run(cfg.flow).catch(e => console.warn('[flow] ' + e.message)) })
 bot.on('login', () => { if (mcfg.autoPoll !== false) matches.pollSoon(mcfg.pollDelayMs || 20000) })
 matches.on('joined', (id) => {
+  matchlog.start(id)
   camera.resetCooldowns()
   // keep the recording only once we really are spectating (a join can fail or the match can end within seconds)
   setTimeout(() => {
-    if (matches.current !== id || matches.location !== 'match') return
+    if (matches.current !== id || matches.location !== 'match') { matchlog.discard(); return }
     const m = matches.list.find(x => x.id === id) || {}
     try { console.log('[rec] ' + rec.begin(m.map || 'match')) } catch (e) { console.warn('[rec] ' + e.message) }
     rec.mark(`join ${m.map || ''} ${m.mode || ''} ${id.slice(0, 8)}`.trim())
+    matchlog.bind()
   }, 7000)
-  if (autoTour) setTimeout(() => { if (matches.current === id && matches.location === 'match' && !camera.tourInfo.running) camera.tour({ dwellMs: tourDwell }) }, 4000)
+  if (autoTour) setTimeout(() => { if (matches.current === id && matches.location === 'match' && !camera.tourInfo.running) camera.tour({ dwellMs: tourDwell, teamPrefix: mcfg.tourTeamPrefix ?? 'ember_' }) }, 8000)
 })
 matches.on('left', (why) => {
   camera.stopTour()
+  matchlog.discard(); matchlog.end(why)
   if (rec.recording) rec.mark('left: ' + why)
   // A recording that spans many matches gets big and cannot be opened until it is sealed: after a match, once the file is
   // older than rotateAfterMs, save it and reconnect (supervisor) to start a clean one.
   const limit = mcfg.rotateAfterMs ?? 45 * 60000
   if (limit > 0 && rec.recording && rec.keep && rec.info().durationMs > limit && why !== 'server switch') {
     console.log('[rec] rotating: saving the recording and reconnecting for a clean one')
-    setTimeout(async () => { await rec.stop(); bot.quit() }, 3000)
+    setTimeout(async () => { matchlog.flush(); await rec.stop(); bot.quit() }, 33000)
   }
 })
 bot.on('spawn', () => console.log('[bot] spawn at', bot.entity.position, 'gm', bot.game.gameMode))
@@ -103,13 +118,13 @@ bot.on('error', (e) => {
   if (!everLoggedIn) setTimeout(() => process.exit(1), 1000)
 })
 let quitting = false
-bot.on('end', async (r) => { console.log('[end]', r); await rec.stop(); process.exit(quitting ? 0 : 1) }) // non-zero: src/supervisor.js reconnects
+bot.on('end', async (r) => { console.log('[end]', r); matchlog.flush(); await rec.stop(); process.exit(quitting ? 0 : 1) }) // non-zero: src/supervisor.js reconnects
 
 const commands = {
   say: (a) => { matches.noteChat(a); bot.chat(a) },
   flow: () => flow.run(cfg.flow || []),
   'rec start': (a) => rec.begin(a || 'rec'),
-  'rec stop': async () => (await rec.stop()) || 'not recording',
+  'rec stop': async () => (matchlog.flush(), await rec.stop()) || 'not recording',
   'rec mark': (a) => rec.mark(a),
   status: () => ({
     location: matches.location, match: matches.current,
@@ -120,12 +135,28 @@ const commands = {
   matches: () => matches.list.map((m, i) => ({ n: i, ...m })),
   'matches refresh': async () => (await matches.refresh()).map((m, i) => ({ n: i, ...m })),
   join: (a) => matches.join(a === '' ? '0' : a),
+  hub: () => { bot.chat('/ce hub'); return 'sent /ce hub (back to the lobby)' },
   leave: () => { matches.current = null; return 'forgot current match (the bot stays where it is)' },
   poll: (a) => { const [w, ms] = a.split(/\s+/); return matches.setPolling(w !== 'off', Number(ms) * 1000 || 0) },
   auto: (a) => { matches.auto = a !== 'off'; return `auto-join first match: ${matches.auto}` },
   idle: (a) => { idle.enabled = a !== 'off'; if (!idle.enabled) bot.clearControlStates(); return `lobby wandering: ${idle.enabled}` },
   scare: (a) => { idle.scare = a !== 'off'; return `scare players (approach and stare): ${idle.scare}` },
   autotour: (a) => { autoTour = a !== 'off'; return `auto tour: ${autoTour}` },
+  // Brigadier tree the server sent: `cmds ce game` lists what can follow /ce game (the server does not answer tab-complete)
+  cmds: (a) => {
+    if (!cmdNodes) return 'no command tree received yet'
+    const nm = (i) => cmdNodes[i].extraNodeData && cmdNodes[i].extraNodeData.name
+    let cur = 0
+    for (const w of a.split(/\s+/).filter(Boolean)) {
+      const nx = cmdNodes[cur].children.find(i => nm(i) === w) ?? cmdNodes[cur].children.find(i => cmdNodes[i].flags.command_node_type === 2)
+      if (nx === undefined) return `no such branch '${w}'`
+      cur = nx
+    }
+    const red = cmdNodes[cur].redirectNode
+    const kids = (red !== undefined && !cmdNodes[cur].children.length ? cmdNodes[red] : cmdNodes[cur]).children
+    return kids.map(i => (cmdNodes[i].flags.command_node_type === 2 ? '<' + nm(i) + '>' : nm(i)))
+  },
+  tab: async (a) => { const r = await bot.tabComplete(a, true, false, 4000); return r.map(x => typeof x === 'string' ? x : (x.match ?? x.text ?? x)) },
   roster: () => camera.roster(),
   entities: () => Object.values(bot.entities).filter(e => e.type === 'player' || e.type === 'other').map(e => ({ id: e.id, type: e.type, name: e.username || e.name, d: Math.round(e.position.distanceTo(bot.entity.position)) })),
   tp: (a) => {
@@ -134,13 +165,13 @@ const commands = {
     return camera.tp(p).then(ok => ok ? `teleported next to ${p.name}` : `sent spectate to ${p.name} but the server did not move us (other world, or the plugin blocks it)`)
   },
   fly: (a) => { const [x, y, z, s] = a.split(/\s+/).map(Number); return camera.fly(x, y, z, s || 40) },
-  tour: (a) => { if (a === 'stop') return camera.stopTour(); tourDwell = Number(a) || tourDwell; return camera.tour({ dwellMs: tourDwell }) },
+  tour: (a) => { if (a === 'stop') return camera.stopTour(); tourDwell = Number(a) || tourDwell; return camera.tour({ dwellMs: tourDwell, teamPrefix: mcfg.tourTeamPrefix ?? 'ember_' }) },
   'camera stats': () => camera.stats,
   players: () => Object.values(bot.players).map(p => ({ name: p.username, gm: p.gamemode, ent: !!p.entity })),
   inv: () => bot.currentWindow ? bot.currentWindow.slots.map((s, i) => s && { i, n: s.name, c: s.count, label: s.displayName }).filter(Boolean)
     : bot.inventory.items().map(s => ({ n: s.name, c: s.count })),
   click: (a) => { const [slot, btn = 0] = a.split(/\s+/).map(Number); return bot.clickWindow(slot, btn, 0) },
-  quit: async () => { quitting = true; await rec.stop(); bot.quit() }
+  quit: async () => { quitting = true; matchlog.flush(); await rec.stop(); bot.quit() }
 }
 
 const handle = async (line) => {
@@ -155,7 +186,8 @@ const getState = () => ({
   now: Date.now(), uptimeMs: Date.now() - startedAt, host: cfg.host, username: bot.username,
   bot: { state: bot._client.state, gm: bot.game?.gameMode || null, dim: bot.game?.dimension || null, pos: bot.entity ? [bot.entity.position.x, bot.entity.position.y, bot.entity.position.z].map(v => Math.round(v)) : null, players: Object.keys(bot.players).length },
   rec: rec.info(),
-  matches: { location: matches.location, list: matches.list, current: matches.current, polling: matches.polling, pollMs: matches.pollMs, auto: matches.auto, autoTour, lastRefresh: matches.lastRefresh },
+  matchlog: matchlog.info(),
+  matches: { location: matches.location, modes: matches.modes, list: matches.list.map(m => ({ ...m, wanted: matches.wanted(m) })), current: matches.current, polling: matches.polling, pollMs: matches.pollMs, auto: matches.auto, autoTour, lastRefresh: matches.lastRefresh },
   idle: idle.info(),
   camera: { tour: camera.tourInfo, dwellMs: tourDwell, stats: camera.stats, roster: camera.roster() },
   logFile: logger.file

@@ -74,7 +74,7 @@ class Camera {
 
   // Cycle through players. dwellMs: time spent next to each one. A player the server will not teleport us to
   // (other world / other match) is skipped for cooldownMs. Only runs while we are spectators.
-  tour ({ dwellMs = 1200, includeSpectators = false, only = null, cooldownMs = 20000 } = {}) {
+  tour ({ dwellMs = 1200, includeSpectators = false, only = null, cooldownMs = 20000, teamPrefix = 'ember_' } = {}) {
     this.stopTour()
     let i = 0; let running = true
     const sleep = (ms) => new Promise(r => setTimeout(r, ms))
@@ -83,12 +83,13 @@ class Camera {
       while (running) {
         if (!this.bot.game || this.bot.game.gameMode !== 'spectator') { await sleep(1000); continue }
         const now = Date.now()
-        const list = this.roster().filter(p => (includeSpectators || p.gm !== 3) && (!only || only.includes(p.name)) && !((this.cool.get(p.name) || 0) > now))
+        const list = this.roster().filter(p => (includeSpectators || p.gm !== 3) && (!teamPrefix || (p.team || '').startsWith(teamPrefix) || p.visible) && (!only || only.includes(p.name)) && !((this.cool.get(p.name) || 0) > now))
         if (!list.length) { await sleep(1000); continue }
         const p = list[i++ % list.length]
         const ok = await this.tp(p)
         if (!running) break
-        if (ok) { this.seen.set(p.name, Date.now()); this.tourInfo.target = p.name; await sleep(list.length === 1 ? Math.max(dwellMs, 5000) : dwellMs) } // a lone target does not need re-teleporting every second else this.cool.set(p.name, Date.now() + cooldownMs)
+        if (ok) { this.seen.set(p.name, Date.now()); this.tourInfo.target = p.name; await sleep(list.length === 1 ? Math.max(dwellMs, 5000) : dwellMs) } // a lone target does not need re-teleporting every second
+        else this.cool.set(p.name, Date.now() + cooldownMs)
       }
     }
     loop().catch(e => this.log('[camera] tour error: ' + e.message))

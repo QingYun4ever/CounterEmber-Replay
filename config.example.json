@@ -36,6 +36,8 @@
     "pollMs": 15000,
     "pollDelayMs": 20000,
     "autoJoin": true,
+    "modes": ["bomb_defusal"],
+    "tourTeamPrefix": "ember_",
     "autoTour": true,
     "tourDwellMs": 1200
   },
