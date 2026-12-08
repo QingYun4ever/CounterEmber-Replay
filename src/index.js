@@ -41,6 +41,14 @@ const matches = new Matches(bot, { pollMs: mcfg.pollMs || 15000, auto: mcfg.auto
 let autoTour = mcfg.autoTour !== false
 const matchlog = new (require('./matchlog').MatchLog)({ bot, camera, rec, matches })
 const idle = new Idle(bot, cfg.idle || {})
+const llm = new (require('./llm').LLMChat)(bot, { ...cfg.llm, onSay: () => { idle.nextChatAt = Math.max(idle.nextChatAt, Date.now() + 60000) } }, { // no random emoticon right after a reply
+  authDir: cfg.profilesFolder || './.auth',
+  state: () => ({
+    location: matches.location,
+    following: idle.following,
+    nearby: bot.entity ? Object.values(bot.entities).filter(e => e.type === 'player' && e !== bot.entity && e.username && bot.players[e.username] && !/^CEBody/.test(e.username) && e.position.distanceTo(bot.entity.position) < 24).map(e => e.username) : []
+  })
+})
 const flow = new Flow(bot, console.log, { ready: () => Date.now() > idle.readyAt })
 idle.start()
 let tourDwell = mcfg.tourDwellMs || 1200
@@ -120,7 +128,7 @@ bot.on('spawn', () => console.log('[bot] spawn at', bot.entity.position, 'gm', b
 // player chat: this server's chat type only renders the content, so the sender is added from the tab list
 const senderName = (uuid) => { const p = Object.values(bot.players).find(x => x.uuid === uuid); return p ? p.username : (uuid ? uuid.slice(0, 8) : '?') }
 bot.on('message', (m, pos, sender) => {
-  if (pos === 'chat') console.log(`[chat] <${senderName(sender)}> ${m.toString()}`)
+  if (pos === 'chat') { const who = senderName(sender); console.log(`[chat] <${who}> ${m.toString()}`); llm.onChat(who, m.toString()) }
   else if (pos === 'game_info') console.log('[actionbar] ' + m.toString())
   else console.log('[server] ' + m.toString())
 })
@@ -159,6 +167,18 @@ const commands = {
     if (a === 'off' || a === 'none') idle.follow = []
     else if (a) idle.follow = a.split(/[\s,]+/).filter(Boolean).map(n => n.toLowerCase())
     return `follow in the lobby: ${idle.follow.join(', ') || '(nobody)'}${idle.following ? ' | now following ' + idle.following : ''}`
+  },
+  // LLM chat: llm on|off, llm all|mention (answer every line or only mentions), llm ask <text> (answer in chat),
+  // llm try <text> (answer here only), llm ctx (context), llm clear
+  llm: (a) => {
+    const [w, ...rest] = a.split(/\s+/); const text = rest.join(' ')
+    if (w === 'on' || w === 'off') llm.enabled = w === 'on'
+    else if (w === 'all' || w === 'mention') llm.replyAll = w === 'all'
+    else if (w === 'ask') return llm.ask(text)
+    else if (w === 'try') return llm.ask(text, { dry: true })
+    else if (w === 'ctx') return llm.ctx.map(m => ({ who: m.role === 'assistant' ? '(me)' : m.name, text: m.text }))
+    else if (w === 'clear') { llm.ctx = []; return 'context cleared' }
+    return llm.info()
   },
   emote: (a) => {
     if (a === 'now') { idle.nextChatAt = 1; return 'saying one now (if in the lobby)' }
@@ -214,6 +234,7 @@ const getState = () => ({
   matchlog: matchlog.info(),
   matches: { following: matches.following, location: matches.location, modes: matches.modes, list: matches.list.map(m => ({ ...m, wanted: matches.wanted(m) })), current: matches.current, polling: matches.polling, pollMs: matches.pollMs, auto: matches.auto, autoTour, lastRefresh: matches.lastRefresh },
   idle: idle.info(),
+  llm: llm.info(),
   camera: { tour: camera.tourInfo, dwellMs: tourDwell, stats: camera.stats, roster: camera.roster() },
   logFile: logger.file
 })

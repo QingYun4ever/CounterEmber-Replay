@@ -88,3 +88,13 @@ sprints when far, hops up steps, stops at drops it would not take). Overrides wa
 
 While wandering or following in the lobby the bot says a random emoticon (UwU, OvO, QwQ, ...) every 90–240 s
 (`idle.chat`, `idle.emotes`, `idle.chatEverySec: [min, max]`). Console: `emote on|off|now`.
+
+## LLM chat (catgirl PaperNotFound)
+
+Player chat lines go into a rolling context (`llm.contextSize`, default 40); a line that mentions the bot (`paper`,
+`PaperNotFound`; not `Paper_Xiang`) gets a short in-character reply from an OpenAI Responses API endpoint. Endpoint,
+model and key live in `.auth/llm.json` (`{"baseUrl","model","apiKey"}`, gitignored). Anti-spam rules (config `llm`):
+`maxLen` 60 characters, `cooldownSec` 8 between replies, `playerCooldownSec` 20 per player, `maxPerMinute` 4, the same
+line from the same player is answered once, only in the lobby (`lobbyOnly`), never a `/command`. A reply also pushes the
+next random emoticon back by a minute. Console: `llm on|off`, `llm try <text>` (answer shown only here), `llm ask <text>`
+(answer in chat), `llm ctx`, `llm clear`, `llm all|mention`.

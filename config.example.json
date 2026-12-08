@@ -44,5 +44,7 @@
   "autoFlow": false,
   "idle": {
     "follow": ["xia_ke"]
-  }
+  },
+  "llm": { "enabled": true, "aliases": ["paper"], "contextSize": 40, "lobbyOnly": true, "replyAll": false, "reasoning": "low",
+    "maxLen": 60, "cooldownSec": 8, "playerCooldownSec": 20, "maxPerMinute": 4 }
 }
