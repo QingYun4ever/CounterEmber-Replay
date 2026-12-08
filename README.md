@@ -113,3 +113,17 @@ greeting/result > emoticon). A server line about muting / spam / talking too fas
 `lobbyTalk.results`: after a recorded game ends, the result (official stats, else the parsed scoreboard) is said once
 back in the lobby. `lobbyTalk.greet`: players from the follow list and `greetNames` are greeted when "<name> 加入了大厅"
 appears (once per `greetCooldownMin`). Console: `greet on|off|all|list|none|<names>`, `report on|off`, `chatq`.
+
+## Recording safety
+
+- Packets stream into `<file>.tmcpr.part` with a small `<file>.tmcpr.part.json` (metadata, kept or temporary, resource
+  packs). SIGTERM / SIGINT / disconnect / an uncaught exception all seal the file before exiting; the supervisor
+  forwards its own SIGTERM to the bot and waits for it.
+- If the process still dies (SIGKILL, power loss), the next start rebuilds every kept `.part` into a normal `.mcpr`
+  (complete records only); unconfirmed temporaries are dropped. Nothing is deleted by size any more.
+- The zip is written to `<file>.zipping` and renamed, so a `.mcpr` is never half-written.
+- A match file is kept once the bot has spectated it for 7 s (the recorder checks this itself, also after rejoins).
+- Every sealed file is checked in a child process (`node src/mcprcheck.js file.mcpr`): zip, metadata, whole records,
+  crc32, LoginSuccess first, configuration finished, join-game before chunks, packs present. `[rec] check ok` /
+  `[rec] CHECK FAILED` in the log.
+- `node tools/addpack.js file.mcpr <sha1>` puts a cached resource pack into a recording that lacks it.

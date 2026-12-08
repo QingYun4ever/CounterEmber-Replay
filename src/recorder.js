@@ -1,5 +1,6 @@
 'use strict'
 const fs = require('fs')
+const EventEmitter = require('events')
 const path = require('path')
 const { McprWriter } = require('./mcpr')
 const { downloadPack } = require('./packs')
@@ -16,7 +17,9 @@ const DROP = new Set([
   'remove_resource_pack', 'cookie_request', 'store_cookie', 'transfer', 'custom_report_details',
   'server_links', 'login_play', 'common_ping',
   // ReplayMod's own recordings never contain these (verified against a real 2.6.23 recording):
-  'select_known_packs', 'feature_flags'
+  'select_known_packs', 'feature_flags',
+  // a server switch seals the file and starts a new one; the old file must not end by entering configuration
+  'start_configuration'
 ])
 // 'login' in play state IS needed (join game) -- do not drop. (login_play above is a no-op alias guard.)
 
@@ -33,8 +36,9 @@ function resync (version, was, e) {
   return out.concat(e.bars.snapshot(), e.tab.snapshot())
 }
 
-class Recorder {
+class Recorder extends EventEmitter {
   constructor (client, opts) {
+    super()
     this.client = client
     this.opts = opts
     this.writer = null
@@ -48,7 +52,8 @@ class Recorder {
     this.follow = null
     this.matchId = null
     this.label = 'rec'
-    this.keep = false
+    this._keep = false
+    this.inMatchSince = 0
     this.file = null
     this._des = {}
     this.trimmed = {}
@@ -71,6 +76,10 @@ class Recorder {
   }
 
   get recording () { return !!this.writer }
+
+  // whether the current file is kept when sealed; mirrored into the writer's recovery state
+  get keep () { return this._keep }
+  set keep (v) { this._keep = !!v; if (this.writer) this.writer.setKeep(this._keep) }
 
   info () {
     const w = this.writer
@@ -129,7 +138,12 @@ class Recorder {
         case 'unload_chunk': e.chunks.delete(data.chunkX + ',' + data.chunkZ); break
       }
     }
-    if (this.writer && !this.paused) this.writer.write(this._now(), buf)
+    if (this.writer && !this.paused) {
+      this.writer.write(this._now(), buf)
+      // spectating the match for 7 s without being sent back: the recording is real, keep it (also when index.js'
+      // own check missed it, e.g. after a rejoin)
+      if (!this._keep && this.matchId && this.inMatchSince && Date.now() - this.inMatchSince > 7000) this.confirm()
+    }
   }
 
   _now () { return Date.now() - this.t0 - this.pausedTotal }
@@ -156,7 +170,11 @@ class Recorder {
   // withLiveConfig=true: config packets are arriving right now, so they are written live, not as prefix.
   start (label = 'rec', live = false) {
     if (this.writer) return null
-    this.keep = this.want
+    try {
+      const st = fs.statfsSync(this.opts.dir)
+      const free = st.bavail * st.bsize
+      if (free < 2e9) console.warn(`[rec] WARNING: only ${(free / 1e9).toFixed(1)} GB free in ${this.opts.dir}`)
+    } catch (_) {}
     const stamp = require('./time').stamp()
     let file = path.join(this.opts.dir, `${stamp}_${label}.mcpr`)
     for (let i = 2; fs.existsSync(file) || fs.existsSync(file + '.tmcpr.part'); i++) file = path.join(this.opts.dir, `${stamp}_${label}-${i}.mcpr`)
@@ -173,10 +191,12 @@ class Recorder {
       selfId: -1,
       players: []
     })
+    this.keep = this.want
     this.t0 = Date.now()
     this.pausedTotal = 0
     this.paused = null
     this.matchId = null
+    this.inMatchSince = 0
     if (this.loginSuccess) this.writer.write(0, this.loginSuccess)
     else console.warn('[rec] WARNING: no LoginSuccess captured; ReplayMod will not decode this file')
     if (!live) {
@@ -209,7 +229,12 @@ class Recorder {
   followMatch (id, label) { this.follow = { id, label } }
 
   // index.js: the join is real (still spectating a few seconds later): keep the file.
-  confirm () { if (this.writer && this.matchId) this.keep = true }
+  confirm () {
+    if (!this.writer || !this.matchId || this._keep) return
+    this.keep = true
+    console.log(`[rec] recording match ${this.matchId.slice(0, 8)} -> ${path.basename(this.file)}`)
+    this.emit('confirmed', this.file, this.matchId)
+  }
 
   // index.js: the match is over (or we gave up on it). Seals the file (kept if confirmed).
   async endMatch () {
@@ -230,6 +255,7 @@ class Recorder {
         const gap = Date.now() - this.paused.at
         const was = this.paused
         this.paused = null
+        this.inMatchSince = Date.now()
         const t = this._now()
         this.writer.write(t, buf)
         for (const b of resync(this.opts.version, was, e)) this.writer.write(t, b)
@@ -241,9 +267,11 @@ class Recorder {
       this.start(this.follow.label, false) // prefix ends with this respawn
       this.keep = false
       this.matchId = this.follow.id
+      this.inMatchSince = Date.now()
       return true
     }
     if (this.writer && this.matchId && !this.paused) {
+      this.inMatchSince = 0
       this.paused = { at: Date.now(), bars: [...e.bars.bars.keys()], players: [...e.tab.players.keys()], teams: [...e.tab.teams.keys()] }
       console.log('[rec] sent back to the lobby; recording paused until we rejoin the match')
     }
@@ -268,11 +296,14 @@ class Recorder {
     return this.file
   }
 
-  async stop () {
-    if (!this.writer) { this.want = false; return null }
+  // `rec stop` (keepAll): save whatever is recording. Shutdown / disconnect (keepAll false): save it if it is a
+  // confirmed match or a manual recording, drop an unconfirmed temporary file.
+  async stop ({ keepAll = true } = {}) {
+    const manual = this.want
     this.want = false
     this._pendingAuto = false
-    this.keep = true
+    if (!this.writer) return null
+    this.keep = keepAll || this._keep || (manual && !this.matchId)
     return this._seal(this.epoch.packs)
   }
 
@@ -290,10 +321,26 @@ class Recorder {
       const m = await rec.promise
       if (m) w.addResourcePack(rec.requestId, m.sha1, m.file)
     }
-    const f = await w.finish()
+    let f
+    try { f = await w.finish() } catch (e) {
+      console.error(`[rec] SEAL FAILED for ${path.basename(w.file)}: ${e.message}; the .part stays and is recovered at the next start`)
+      return null
+    }
     if (!keep) { fs.unlink(f, () => {}); console.log('[rec] discarded temporary', path.basename(f)); return null }
     console.log('[rec] saved', f, `(${w.count} packets, ${(w.lastTime / 1000).toFixed(1)}s)`)
+    this._check(f)
     return f
+  }
+
+  // structural check in a child process (reading a big zip would stall the connection)
+  _check (f) {
+    require('child_process').execFile(process.execPath, [path.join(__dirname, 'mcprcheck.js'), f], { timeout: 120000 }, (err, out) => {
+      let r = null
+      try { r = JSON.parse(String(out).trim().split('\n').pop()) } catch (_) {}
+      if (r && r.ok) console.log(`[rec] check ok: ${path.basename(f)} (${r.packets} packets, ${(r.durationMs / 1000).toFixed(0)}s, ${r.packs} pack)`)
+      else console.error(`[rec] CHECK FAILED: ${path.basename(f)}: ${r ? r.problems.join('; ') : (err && err.message)}`)
+      this.emit('checked', f, r)
+    })
   }
 }
 

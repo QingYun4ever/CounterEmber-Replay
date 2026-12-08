@@ -28,14 +28,21 @@ let rawChat = null
 const chatq = new (require('./chatq').ChatQueue)(bot, (t) => rawChat(t), cfg.chat || {})
 // mineflayer defines bot.chat while loading its plugins on 'inject_allowed' (a listener added before this one)
 bot.once('inject_allowed', () => { rawChat = bot.chat.bind(bot); bot.chat = (text, prio = 0) => chatq.say(text, prio) })
-// Leftovers of killed runs (never sealed): tiny ones are junk and are removed, big ones are kept for manual recovery.
-try {
+// Leftovers of runs that died before sealing: rebuild them into normal .mcpr files (confirmed matches and manual
+// recordings; unconfirmed temporaries are dropped), and remove half-written zips (their .part is still there).
+;(async () => {
   const dir = cfg.recordingsDir || './recordings'
-  for (const f of fs.readdirSync(dir).filter(f => f.endsWith('.part'))) {
-    const st = fs.statSync(require('path').join(dir, f))
-    if (st.size < 20e6) { fs.unlinkSync(require('path').join(dir, f)); console.log('[rec] removed unsealed leftover ' + f) }
+  let files = []
+  try { files = fs.readdirSync(dir) } catch (_) { return }
+  const { recoverPart } = require('./mcpr')
+  for (const f of files.filter(f => f.endsWith('.zipping'))) fs.unlinkSync(require('path').join(dir, f))
+  for (const f of files.filter(f => f.endsWith('.tmcpr.part'))) {
+    try {
+      const r = await recoverPart(require('path').join(dir, f), { version: cfg.version, protocol: require('minecraft-data')(cfg.version).version.version, serverName: cfg.serverName })
+      if (r.file) { console.log(`[rec] recovered ${require('path').basename(r.file)} from an unsealed run (${r.packets} packets, ${(r.durationMs / 1000).toFixed(0)}s${r.hadState ? '' : ', no state file: resource pack not included'})`); rec._check(r.file) } else console.log('[rec] dropped unconfirmed leftover ' + r.discarded)
+    } catch (e) { console.error(`[rec] could not recover ${f}: ${e.message}`) }
   }
-} catch (e) { /* no recordings dir yet */ }
+})()
 // Attach immediately (sync) so no configuration packet is missed.
 const rec = new Recorder(bot._client, {
   dir: cfg.recordingsDir, serverName: cfg.serverName, version: cfg.version,
@@ -108,8 +115,7 @@ matches.on('joined', (id) => {
   // keep the recording only once we really are spectating (a join can fail, or we can be sent back within seconds)
   setTimeout(() => {
     if (matches.current !== id || matches.location !== 'match') return
-    if (!rec.keep && rec.matchId === id) console.log(`[rec] recording match ${id.slice(0, 8)} -> ${rec.info().file}`)
-    rec.confirm()
+    rec.confirm() // the recorder also confirms by itself after 7 s in the match world
     matchlog.bind()
   }, 7000)
   if (autoTour) setTimeout(() => { if (matches.current === id && matches.location === 'match' && !camera.tourInfo.running) camera.tour({ dwellMs: tourDwell, teamPrefix: mcfg.tourTeamPrefix ?? 'ember_' }) }, 8000)
@@ -150,7 +156,22 @@ bot.on('error', (e) => {
   if (!everLoggedIn) setTimeout(() => process.exit(1), 1000)
 })
 let quitting = false
-bot.on('end', async (r) => { console.log('[end]', r); matchlog.flush(); await rec.stop(); process.exit(quitting ? 0 : 1) }) // non-zero: src/supervisor.js reconnects
+// Every way out seals the recording first (a file that is never sealed is only recovered at the next start).
+let exiting = false
+async function shutdown (why, code) {
+  if (exiting) return
+  exiting = true
+  console.log(`[bot] ${why}: saving the recording before exit`)
+  setTimeout(() => { console.error('[bot] saving took too long; exiting (the .part is recovered at the next start)'); process.exit(code) }, 25000).unref()
+  try { matchlog.flush(); await rec.stop({ keepAll: quitting }) } catch (e) { console.error('[rec] stop failed: ' + e.message) }
+  process.exit(code)
+}
+bot.on('end', (r) => { console.log('[end]', r); shutdown('disconnected', quitting ? 0 : 1) }) // non-zero: src/supervisor.js reconnects
+process.on('SIGTERM', () => shutdown('SIGTERM', 143)) // the supervisor restarts on any non-zero code
+process.on('SIGINT', () => shutdown('SIGINT', 130))
+process.on('uncaughtException', (e) => { console.error('[crash] ' + (e && e.stack ? e.stack : e)); shutdown('crash', 1) })
+process.on('unhandledRejection', (e) => { console.error('[crash] unhandled rejection: ' + (e && e.stack ? e.stack : e)) }) // logged, not fatal
+rec.on('confirmed', () => matchlog.bind())
 
 const commands = {
   say: (a) => { matches.noteChat(a); return bot.chat(a, 3) ? (a.startsWith('/') ? 'sent' : 'queued') : 'not sent (chat paused or queue full)' },
