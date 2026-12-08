@@ -24,9 +24,10 @@ const bot = mineflayer.createBot({
 })
 // All chat goes through one queue (3 s server rule, per-minute cap, mute detection); commands pass straight through.
 // bot.chat(text, prio): console 3 > LLM reply 2 > greeting / result 1 > emoticon 0
-const rawChat = bot.chat.bind(bot)
+let rawChat = null
 const chatq = new (require('./chatq').ChatQueue)(bot, (t) => rawChat(t), cfg.chat || {})
-bot.chat = (text, prio = 0) => chatq.say(text, prio)
+// mineflayer defines bot.chat while loading its plugins on 'inject_allowed' (a listener added before this one)
+bot.once('inject_allowed', () => { rawChat = bot.chat.bind(bot); bot.chat = (text, prio = 0) => chatq.say(text, prio) })
 // Leftovers of killed runs (never sealed): tiny ones are junk and are removed, big ones are kept for manual recovery.
 try {
   const dir = cfg.recordingsDir || './recordings'
