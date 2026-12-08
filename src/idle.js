@@ -14,6 +14,10 @@ class Idle {
     this.scare = opts.scare !== false
     this.radius = opts.radius || 20 // wander at most this far from the anchor
     this.lookRange = opts.lookRange || 16
+    // players to follow around the lobby whenever they are in sight (case-insensitive names)
+    this.follow = (opts.follow || []).map(n => n.toLowerCase())
+    this.followDist = opts.followDist || 2.5
+    this.following = null
     this.mode = 'idle' // idle | walk | approach | stare | retreat
     this.until = 0
     this.heading = 0
@@ -34,9 +38,40 @@ class Idle {
 
   start () { if (!this.timer) this.timer = setInterval(() => { try { this._tick() } catch (e) { console.warn('[idle] ' + e.message) } }, 200) }
 
-  _active () {
+  _inLobby () {
     const b = this.bot
-    return this.enabled && b._client.state === 'play' && b.entity && b.game && b.game.gameMode !== 'spectator' && Date.now() > this.readyAt
+    return b._client.state === 'play' && b.entity && b.game && b.game.gameMode !== 'spectator' && Date.now() > this.readyAt
+  }
+
+  _active () { return this.enabled && this._inLobby() }
+
+  _followTarget () {
+    if (!this.follow.length) return null
+    const me = this.bot.entity.position
+    for (const e of Object.values(this.bot.entities)) {
+      if (e.type !== 'player' || !e.username || !e.position || e === this.bot.entity) continue
+      if (this.follow.includes(e.username.toLowerCase()) && this.bot.players[e.username]) return { e, d: e.position.distanceTo(me) }
+    }
+    return null
+  }
+
+  // walk after the target, keep ~followDist away, sprint when far, hop up steps; stop at edges and just watch
+  _followStep (t) {
+    const b = this.bot
+    const me = b.entity.position
+    const e = t.e
+    if (this.following !== e.username) { console.log(`[idle] following ${e.username} (${Math.round(t.d)} blocks away)`); this.following = e.username }
+    this.mode = 'follow'
+    if (t.d <= this.followDist) { this._halt(); b.setControlState('jump', false); this._lookAt(e); return }
+    const yaw = Math.atan2(-(e.position.x - me.x), -(e.position.z - me.z))
+    if (!this._safe(yaw, 1) && e.position.y < me.y - 3.5) { this._halt(); this._lookAt(e); return } // they dropped down further than we would
+    b.look(yaw, 0, true).catch(() => {})
+    b.setControlState('forward', true)
+    b.setControlState('sprint', t.d > 6)
+    this._moving = true
+    // a block at foot level ahead (a step) or a player above us: jump
+    const ahead = b.blockAt(new Vec3(Math.floor(me.x - Math.sin(yaw) * 0.9), Math.floor(me.y), Math.floor(me.z - Math.cos(yaw) * 0.9)))
+    b.setControlState('jump', !!(ahead && ahead.boundingBox === 'block') || (e.position.y > me.y + 0.6 && t.d < 4))
   }
 
   _stop () { if (this.mode !== 'idle' || this._moving) { this.bot.clearControlStates(); this._moving = false; this.mode = 'idle' } }
@@ -88,6 +123,13 @@ class Idle {
 
   _tick () {
     const b = this.bot
+    const tgt = this._inLobby() ? this._followTarget() : null
+    if (tgt) return this._followStep(tgt)
+    if (this.following) {
+      console.log(`[idle] lost sight of ${this.following}`)
+      this.following = null; this._halt(); b.setControlState('jump', false); this.mode = 'idle'; this.until = 0
+      if (b.entity) this.anchor = b.entity.position.clone() // wander around where we ended up, not back where we started
+    }
     if (!this._active()) return this._stop()
     const now = Date.now()
     const me = b.entity.position
@@ -154,7 +196,7 @@ class Idle {
     }
   }
 
-  info () { return { enabled: this.enabled, scare: this.scare, mode: this._active() ? this.mode : 'off' } }
+  info () { return { enabled: this.enabled, scare: this.scare, mode: this.following ? 'follow' : (this._active() ? this.mode : 'off'), follow: this.follow, following: this.following } }
 }
 
 module.exports = { Idle }

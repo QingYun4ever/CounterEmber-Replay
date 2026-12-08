@@ -155,6 +155,11 @@ const commands = {
   poll: (a) => { const [w, ms] = a.split(/\s+/); return matches.setPolling(w !== 'off', Number(ms) * 1000 || 0) },
   auto: (a) => { matches.auto = a !== 'off'; return `auto-join first match: ${matches.auto}` },
   idle: (a) => { idle.enabled = a !== 'off'; if (!idle.enabled) bot.clearControlStates(); return `lobby wandering: ${idle.enabled}` },
+  follow: (a) => {
+    if (a === 'off' || a === 'none') idle.follow = []
+    else if (a) idle.follow = a.split(/[\s,]+/).filter(Boolean).map(n => n.toLowerCase())
+    return `follow in the lobby: ${idle.follow.join(', ') || '(nobody)'}${idle.following ? ' | now following ' + idle.following : ''}`
+  },
   scare: (a) => { idle.scare = a !== 'off'; return `scare players (approach and stare): ${idle.scare}` },
   autotour: (a) => { autoTour = a !== 'off'; return `auto tour: ${autoTour}` },
   // Brigadier tree the server sent: `cmds ce game` lists what can follow /ce game (the server does not answer tab-complete)

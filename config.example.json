@@ -41,5 +41,8 @@
     "autoTour": true,
     "tourDwellMs": 1200
   },
-  "autoFlow": false
+  "autoFlow": false,
+  "idle": {
+    "follow": ["xia_ke"]
+  }
 }

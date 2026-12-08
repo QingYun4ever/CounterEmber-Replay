@@ -79,3 +79,9 @@ disappears from `/ce game list`. `<file>.mcpr.json` holds the rounds (`回合结
 
 Web UI pages: `/` overview + console (chat, rounds, events, commands; Tab completion, ↑↓ history), `/recordings`,
 `/recordings/<file>` (scoreboard, rounds, chat, download), `/logs` (full log).
+
+## Following a player in the lobby
+
+`idle.follow` (config) lists players the bot walks after whenever they are in sight in the lobby (keeps ~2.5 blocks,
+sprints when far, hops up steps, stops at drops it would not take). Overrides wandering/scaring. Change it at runtime:
+`follow xia_ke,other`, `follow off`, `follow` (show).

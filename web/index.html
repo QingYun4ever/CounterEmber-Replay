@@ -125,7 +125,7 @@ function render (s) {
   $('b-tour').className = 'sm ' + (c.tour.running ? 'danger' : 'pri')
   setHtml('cam-sub', `传送 ${c.stats.tp} 次 · 失败 ${c.stats.fail}${c.tour.target ? ' · 正在看 ' + esc(c.tour.target) : ''}`)
   $('c-idle').checked = s.idle.enabled; $('c-scare').checked = s.idle.scare
-  setHtml('idle-sub', m.location === 'lobby' ? '状态: ' + esc(s.idle.mode) : '')
+  setHtml('idle-sub', (m.location === 'lobby' ? '状态: ' + esc(s.idle.mode) + ' · ' : '') + (s.idle.follow.length ? '跟随 ' + esc(s.idle.follow.join(', ')) + (s.idle.following ? ' <span class="tag ok">正在跟随</span>' : ' <span class="hint">（不在视野内）</span>') : '不跟随任何人'))
   $('r-empty').hidden = c.roster.length > 0
   const ro = c.roster.slice().sort((a, b) => (a.team || '').localeCompare(b.team || '') || a.name.localeCompare(b.name))
   setHtml('roster', ro.map(p => `<tr class="${p.unreachable ? 'off' : ''}"><td>${esc(p.name)}${c.tour.target === p.name ? ' <span class="tag acc">镜头</span>' : ''}</td>
