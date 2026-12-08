@@ -22,6 +22,11 @@ const bot = mineflayer.createBot({
   onMsaCode: (c) => console.log(`[auth] open ${c.verification_uri} and enter code ${c.user_code}`),
   brand: 'vanilla', viewDistance: cfg.viewDistance || 32, connectTimeout: 20000, checkTimeoutInterval: 120000, hideErrors: false
 })
+// All chat goes through one queue (3 s server rule, per-minute cap, mute detection); commands pass straight through.
+// bot.chat(text, prio): console 3 > LLM reply 2 > greeting / result 1 > emoticon 0
+const rawChat = bot.chat.bind(bot)
+const chatq = new (require('./chatq').ChatQueue)(bot, (t) => rawChat(t), cfg.chat || {})
+bot.chat = (text, prio = 0) => chatq.say(text, prio)
 // Leftovers of killed runs (never sealed): tiny ones are junk and are removed, big ones are kept for manual recovery.
 try {
   const dir = cfg.recordingsDir || './recordings'
@@ -41,6 +46,7 @@ const matches = new Matches(bot, { pollMs: mcfg.pollMs || 15000, auto: mcfg.auto
 let autoTour = mcfg.autoTour !== false
 const matchlog = new (require('./matchlog').MatchLog)({ bot, camera, rec, matches })
 const idle = new Idle(bot, cfg.idle || {})
+const lobbyTalk = new (require('./lobbytalk').LobbyTalk)(bot, cfg.lobbyTalk || {}, { location: () => matches.location, followList: () => idle.follow })
 const llm = new (require('./llm').LLMChat)(bot, { ...cfg.llm, tools: cfg.llm?.tools === false ? null : require('./llmtools').makeTools({ matches, matchlog, rec }), onSay: () => { idle.nextChatAt = Math.max(idle.nextChatAt, Date.now() + 60000) } }, { // no random emoticon right after a reply
   authDir: cfg.profilesFolder || './.auth',
   state: () => ({
@@ -115,7 +121,9 @@ matches.on('left', (why) => {
 })
 // the whole game is over (or abandoned): one file per game
 matches.on('ended', async (id, why) => {
+  const entry = matchlog.cur
   matchlog.finish(why)
+  lobbyTalk.report(entry, why).catch(e => console.warn('[lobby] report: ' + e.message))
   const f = await rec.endMatch()
   if (f) console.log(`[rec] match ${id.slice(0, 8)} saved: ${f}`)
 })
@@ -144,7 +152,7 @@ let quitting = false
 bot.on('end', async (r) => { console.log('[end]', r); matchlog.flush(); await rec.stop(); process.exit(quitting ? 0 : 1) }) // non-zero: src/supervisor.js reconnects
 
 const commands = {
-  say: (a) => { matches.noteChat(a); bot.chat(a) },
+  say: (a) => { matches.noteChat(a); return bot.chat(a, 3) ? (a.startsWith('/') ? 'sent' : 'queued') : 'not sent (chat paused or queue full)' },
   flow: () => flow.run(cfg.flow || []),
   'rec start': (a) => rec.begin(a || 'rec'),
   'rec stop': async () => (matchlog.flush(), await rec.stop()) || 'not recording',
@@ -180,6 +188,17 @@ const commands = {
     else if (w === 'clear') { llm.ctx = []; return 'context cleared' }
     return llm.info()
   },
+  // lobby talk: greet on|off|all|list|<names,...> ; report on|off ; chatq (queue state)
+  greet: (a) => {
+    if (a === 'on' || a === 'off') lobbyTalk.greet = a === 'on'
+    else if (a === 'all') lobbyTalk.greetEveryone = true
+    else if (a === 'list') lobbyTalk.greetEveryone = false
+    else if (a === 'none') lobbyTalk.greetNames = []
+    else if (a) lobbyTalk.greetNames = a.split(/[\s,]+/).filter(Boolean).map(n => n.toLowerCase())
+    return lobbyTalk.info()
+  },
+  report: (a) => { if (a) lobbyTalk.results = a !== 'off'; return `report results in the lobby: ${lobbyTalk.results}` },
+  chatq: () => chatq.info(),
   emote: (a) => {
     if (a === 'now') { idle.nextChatAt = 1; return 'saying one now (if in the lobby)' }
     if (a) idle.chat = a !== 'off'
@@ -238,6 +257,8 @@ const getState = () => ({
   matches: { following: matches.following, location: matches.location, modes: matches.modes, list: matches.list.map(m => ({ ...m, wanted: matches.wanted(m) })), current: matches.current, polling: matches.polling, pollMs: matches.pollMs, auto: matches.auto, autoTour, lastRefresh: matches.lastRefresh },
   idle: idle.info(),
   llm: llm.info(),
+  chat: chatq.info(),
+  lobbyTalk: lobbyTalk.info(),
   camera: { tour: camera.tourInfo, dwellMs: tourDwell, stats: camera.stats, roster: camera.roster() },
   logFile: logger.file
 })

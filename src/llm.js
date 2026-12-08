@@ -187,7 +187,7 @@ class LLMChat {
   _say (msg) {
     this.lastReply = Date.now()
     this.recentReplies.push(this.lastReply)
-    this.bot.chat(msg)
+    this.bot.chat(msg, 2)
     if (this.onSay) this.onSay(msg)
   }
 

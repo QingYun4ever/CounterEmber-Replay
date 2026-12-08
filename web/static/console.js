@@ -81,9 +81,9 @@ class Console {
     }
     if ((r = m.match(/^\[ui\] error: ([\s\S]*)$/))) return { cls: 'error', html: `${ts}✕ ${esc(r[1])}` }
     // only events worth reading live; everything else is on the log page
-    if (e.level === 'info' && !/^\[(matches|rec|camera|llm|idle|kicked|end|error|flow|bot\] login|bot\] spawn at Vec3 \{ x: 0)/.test(m)) return null
+    if (e.level === 'info' && !/^\[(matches|rec|camera|llm|idle|lobby|chatq|kicked|end|error|flow|bot\] login|bot\] spawn at Vec3 \{ x: 0)/.test(m)) return null
     if ((r = m.match(/^\[([a-z]+)\] ([\s\S]*)$/i))) {
-      const TAG = { matches: ['对局', 'match'], llm: ['LLM', 'cam'], idle: ['大厅', 'bot'], rec: ['录像', 'rec'], camera: ['镜头', 'cam'], bot: ['bot', 'bot'], flow: ['流程', 'bot'], verify: ['验证', 'bot'], kicked: ['被踢', 'error'], end: ['断开', 'warn'], error: ['错误', 'error'] }
+      const TAG = { matches: ['对局', 'match'], llm: ['LLM', 'cam'], idle: ['大厅', 'bot'], lobby: ['大厅', 'match'], chatq: ['发言', 'warn'], rec: ['录像', 'rec'], camera: ['镜头', 'cam'], bot: ['bot', 'bot'], flow: ['流程', 'bot'], verify: ['验证', 'bot'], kicked: ['被踢', 'error'], end: ['断开', 'warn'], error: ['错误', 'error'] }
       const [tg, c] = TAG[r[1]] || [r[1], '']
       return { cls: `${c} ${e.level !== 'info' ? e.level : ''}`, html: `${ts}<span class="tg">${esc(tg)}</span>${esc(r[2])}` }
     }

@@ -104,3 +104,12 @@ LLM tools (function calls, `llm.tools: false` to turn off): `player_stats`, `rec
 `server_overview` from the public IMC.RE stats API (`https://api.imc.re/stats/...`, the same data as
 www.imc.re/stats/counterember; cached 30–60 s), and `current_recording` (the match the bot is recording).
 "我" in a question means the player who asked.
+
+## Lobby talk and the chat queue
+
+Everything the bot says goes through one queue (`chat.gapMs` 3500 between messages — the server allows one per ~3 s,
+`chat.perMinute` 8, the same text never twice within a minute, lines older than 20 s dropped, priority console > LLM >
+greeting/result > emoticon). A server line about muting / spam / talking too fast pauses chat for 2 minutes.
+`lobbyTalk.results`: after a recorded game ends, the result (official stats, else the parsed scoreboard) is said once
+back in the lobby. `lobbyTalk.greet`: players from the follow list and `greetNames` are greeted when "<name> 加入了大厅"
+appears (once per `greetCooldownMin`). Console: `greet on|off|all|list|none|<names>`, `report on|off`, `chatq`.

@@ -50,7 +50,7 @@
     </section>
 
     <section class="glass card">
-      <h2>大厅 <span class="sub">不在对局里时</span><span class="grow"></span><span class="hint" id="idle-sub"></span></h2>
+      <h2>大厅 <span class="sub" id="chat-sub">不在对局里时</span><span class="grow"></span><span class="hint" id="idle-sub"></span></h2>
       <div class="settings">
         <div class="set"><div class="lbl"><b>随机走动、看人</b><small>不会走下边缘，不会离出生点太远</small></div>
           <div class="ctl"><label class="switch"><input type="checkbox" id="c-idle"></label></div></div>
@@ -60,6 +60,10 @@
           <div class="ctl"><input type="text" id="t-follow" placeholder="玩家名，逗号分隔" spellcheck="false" style="width:180px"></div></div>
         <div class="set"><div class="lbl"><b>随机颜文字</b><small id="emote-sub">走动或跟随时偶尔说一句 UwU OvO QwQ</small></div>
           <div class="ctl"><button class="sm" id="b-emote">现在说一句</button><label class="switch"><input type="checkbox" id="c-emote"></label></div></div>
+        <div class="set"><div class="lbl"><b>报告对局结果</b><small id="report-sub">录完一整局回到大厅后，说一句比分和 MVP</small></div>
+          <div class="ctl"><label class="switch"><input type="checkbox" id="c-report"></label></div></div>
+        <div class="set"><div class="lbl"><b>打招呼</b><small id="greet-sub">跟随名单里的玩家进大厅时打个招呼，每人 30 分钟一次</small></div>
+          <div class="ctl"><input type="text" id="t-greet" placeholder="额外的玩家名" spellcheck="false" style="width:150px"><label class="switch"><input type="checkbox" id="c-greet"></label></div></div>
         <div class="set"><div class="lbl"><b>LLM 聊天</b><small id="llm-sub">有人提到 Paper 时以喵娘身份回复</small></div>
           <div class="ctl"><label class="switch"><input type="checkbox" id="c-llm"></label></div></div>
       </div>
@@ -142,6 +146,12 @@ function render (s) {
   setHtml('tour-sub', c.tour.running ? `正在巡游${c.tour.target ? '，镜头在 <b>' + esc(c.tour.target) + '</b>' : ''}` : '轮流传送到每个玩家身边，录像里每个人都有镜头')
   const id = s.idle; const L = s.llm
   $('c-idle').checked = id.enabled; $('c-scare').checked = id.scare; $('c-emote').checked = id.chat; $('c-llm').checked = L.enabled
+  const T = s.lobbyTalk; const Q = s.chat
+  $('c-report').checked = T.results; $('c-greet').checked = T.greet
+  if (document.activeElement !== $('t-greet')) $('t-greet').value = T.greetNames.join(', ')
+  setHtml('report-sub', `录完一整局回到大厅后，说一句比分和 MVP${T.stats.reports ? ' · 已报 ' + T.stats.reports + ' 次' : ''}`)
+  setHtml('greet-sub', `跟随名单${T.greetNames.length ? '和这里填的' : ''}玩家进大厅时打招呼，每人 30 分钟一次${T.stats.greets ? ' · 已打 ' + T.stats.greets + ' 次' : ''}`)
+  setHtml('chat-sub', `发言间隔 ${(Q.gapMs / 1000).toFixed(1)} 秒 · 最近一分钟 ${Q.lastMinute}/${Q.perMinute}${Q.queued ? ' · 排队 ' + Q.queued : ''}${Q.paused ? ' · <span class="c-t">服务器警告，暂停 ' + Q.paused + ' 秒</span>' : ''}`)
   const MODE = { idle: '站着', walk: '走动', approach: '走向玩家', stare: '盯着看', retreat: '走开', follow: '跟随中', off: '—' }
   setHtml('idle-sub', m.location === 'lobby' ? '现在：' + esc(MODE[id.mode] || id.mode) : '在对局里，大厅功能暂停')
   if (document.activeElement !== $('t-follow')) $('t-follow').value = id.follow.join(', ')
@@ -170,6 +180,9 @@ $('c-scare').onchange = (e) => cmd('scare ' + (e.target.checked ? 'on' : 'off'))
 $('c-emote').onchange = (e) => cmd('emote ' + (e.target.checked ? 'on' : 'off'))
 $('t-follow').onchange = (e) => cmd('follow ' + (e.target.value.trim() || 'off'))
 $('b-emote').onclick = () => cmd('emote now')
+$('c-report').onchange = (e) => cmd('report ' + (e.target.checked ? 'on' : 'off'))
+$('c-greet').onchange = (e) => cmd('greet ' + (e.target.checked ? 'on' : 'off'))
+$('t-greet').onchange = (e) => cmd('greet ' + (e.target.value.trim() || 'none'))
 $('c-llm').onchange = (e) => cmd('llm ' + (e.target.checked ? 'on' : 'off'))
 $('b-tour').onclick = () => cmd(S && S.camera.tour.running ? 'tour stop' : `tour ${$('n-dwell').value}`)
 $('b-hub').onclick = () => { if (confirm('发送 /ce hub 回大厅？')) cmd('hub') }
