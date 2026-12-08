@@ -168,3 +168,15 @@ table.statt{table-layout:fixed}table.statt th:first-child{width:32%}
 .console .suggest{color:#7d879a}
 .logs{background:#0c0f16!important;color:#d9dee8;border-color:rgba(255,255,255,.08)!important}
 .logs .ts{color:#556074!important}.logs .l-debug{color:#6b7488}.logs .l-warn{color:#fbbf24}.logs .l-error{color:#f87171}
+
+/* command results rendered as tables in the console */
+.ln.rich{white-space:normal}
+.ln.rich>.ts{display:none}.ln.rich{padding-left:26px;border-left:2px solid rgba(122,167,255,.25);margin:2px 0 4px 6px}
+.console .rt{width:auto;min-width:60%;border-collapse:collapse;margin:2px 0 4px;font:12px/1.5 var(--mono)}
+.console .rt th{color:#7d879a;font-weight:500;text-align:left;padding:3px 14px 3px 0;border-bottom:1px solid rgba(255,255,255,.12);background:none;position:static}
+.console .rt td{padding:3px 14px 3px 0;border-bottom:1px solid rgba(255,255,255,.05);color:#d9dee8;vertical-align:top}
+.console .rt tr:hover td{background:rgba(255,255,255,.04)}
+.console .kv{display:grid;grid-template-columns:max-content 1fr;gap:2px 16px;margin:2px 0 4px;font:12px/1.55 var(--mono)}
+.console .kv .k{color:#7d879a}
+.console .num{color:#7dd3fc}.console .yes{color:#4ade80}.console .nil{color:#566073}.console .id{color:#c4a1ff}
+.console .chip{display:inline-block;padding:0 7px;margin:1px 4px 1px 0;border-radius:99px;background:rgba(255,255,255,.07);color:#cfd5e1;font-size:11.5px}

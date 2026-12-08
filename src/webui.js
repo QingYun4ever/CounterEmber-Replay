@@ -122,7 +122,7 @@ function startWebUI ({ port, host = '127.0.0.1', token, tokenFile = './.auth/web
         try {
           const r = await handle(line.trim())
           const out = r === undefined ? 'ok' : (typeof r === 'string' ? r : JSON.stringify(r))
-          console.log(`[ui] < ${out.length > 600 ? out.slice(0, 600) + '...' : out}`)
+          console.log(`[ui] < ${out.length > 20000 ? out.slice(0, 20000) + '...' : out}`)
           return json(res, 200, { ok: true, result: r === undefined ? 'ok' : r })
         } catch (e) {
           console.warn(`[ui] error: ${e.message}`)

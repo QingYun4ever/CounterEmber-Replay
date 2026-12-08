@@ -1,6 +1,39 @@
 'use strict'
 /* Console: not the full log (that is /logs) but the part worth reading live: chat with senders, round results,
    match/recording events, command echo, warnings. Only a window of lines is in the DOM; scrolling up loads older ones. */
+// command results (JSON) as tables: an array of objects -> table, an object -> key/value list
+const HIDE = new Set(['uuid'])
+function cell (v, k) {
+  if (v === null || v === undefined || v === '') return '<span class="nil">—</span>'
+  if (v === true) return '<span class="yes">✓</span>'
+  if (v === false) return '<span class="nil">✗</span>'
+  if (typeof v === 'number') return `<span class="num">${Number.isInteger(v) ? v : v.toFixed(2)}</span>`
+  if (Array.isArray(v)) {
+    if (v.length && v.length <= 4 && v.every(x => typeof x === 'number')) return `<span class="num">${v.map(x => Math.round(x)).join(' ')}</span>` // position
+    if (v.every(x => typeof x !== 'object' || x === null)) return v.length ? v.map(x => `<span class="chip">${esc(x)}</span>`).join('') : '<span class="nil">[]</span>'
+    return renderValue(v)
+  }
+  if (typeof v === 'object') {
+    if ('x' in v && 'y' in v && 'z' in v) return `<span class="num">${[v.x, v.y, v.z].map(n => Math.round(n * 10) / 10).join(' ')}</span>`
+    return renderValue(v)
+  }
+  const sv = String(v)
+  if (/^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(sv)) return `<span class="id" title="${esc(sv)}">${esc(sv.slice(0, 8))}</span>`
+  return esc(sv)
+}
+function renderValue (v) {
+  if (Array.isArray(v)) {
+    if (!v.length) return '<span class="nil">（空）</span>'
+    if (v.every(x => x && typeof x === 'object' && !Array.isArray(x))) {
+      const keys = [...new Set(v.flatMap(Object.keys))].filter(k => !HIDE.has(k))
+      const rows = v.slice(0, 60)
+      return `<table class="rt"><thead><tr>${keys.map(k => `<th>${esc(k)}</th>`).join('')}</tr></thead><tbody>${rows.map(o => `<tr title="${esc(o.uuid || '')}">${keys.map(k => `<td>${cell(o[k], k)}</td>`).join('')}</tr>`).join('')}</tbody></table>${v.length > rows.length ? `<div class="nil">…还有 ${v.length - rows.length} 条</div>` : ''}<div class="nil">${v.length} 条</div>`
+    }
+    return v.map(x => `<span class="chip">${esc(typeof x === 'object' ? JSON.stringify(x) : x)}</span>`).join('')
+  }
+  return `<div class="kv">${Object.entries(v).filter(([k]) => !HIDE.has(k)).map(([k, x]) => `<span class="k">${esc(k)}</span><span>${cell(x, k)}</span>`).join('')}</div>`
+}
+
 class Console {
   constructor ({ me = () => '' } = {}) {
     this.me = me
@@ -40,7 +73,12 @@ class Console {
       return { cls: 'sys', sys: true, html: `${ts}<span class="tg">系统</span>${esc(t).replace(/\n/g, '\n' + ' '.repeat(9) + '<span class="tg"></span>')}` }
     }
     if ((r = m.match(/^\[ui\] > ([\s\S]*)$/))) return { cls: 'cmd', html: `${ts}› ${esc(r[1])}` }
-    if ((r = m.match(/^\[ui\] < ([\s\S]*)$/))) return { cls: 'res', html: `${ts}${esc(r[1])}` }
+    if ((r = m.match(/^\[ui\] < ([\s\S]*)$/))) {
+      let v
+      if (/^[[{]/.test(r[1])) try { v = JSON.parse(r[1]) } catch (_) {}
+      if (v !== undefined && typeof v === 'object' && v !== null) return { cls: 'res rich', html: `${ts}${renderValue(v)}` }
+      return { cls: 'res', html: `${ts}${esc(r[1])}` }
+    }
     if ((r = m.match(/^\[ui\] error: ([\s\S]*)$/))) return { cls: 'error', html: `${ts}✕ ${esc(r[1])}` }
     // only events worth reading live; everything else is on the log page
     if (e.level === 'info' && !/^\[(matches|rec|camera|kicked|end|error|flow|bot\] login|bot\] spawn at Vec3 \{ x: 0)/.test(m)) return null
