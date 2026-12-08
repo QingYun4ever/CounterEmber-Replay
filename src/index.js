@@ -7,7 +7,7 @@ const { Flow } = require('./flow')
 const { startControl } = require('./control')
 const { Camera } = require('./camera')
 const { Matches } = require('./matches')
-const { Idle } = require('./idle')
+const { Idle, isRealPlayer } = require('./idle')
 const { startWebUI } = require('./webui')
 const logger = require('./logger')
 
@@ -46,7 +46,7 @@ const llm = new (require('./llm').LLMChat)(bot, { ...cfg.llm, onSay: () => { idl
   state: () => ({
     location: matches.location,
     following: idle.following,
-    nearby: bot.entity ? Object.values(bot.entities).filter(e => e.type === 'player' && e !== bot.entity && e.username && bot.players[e.username] && !/^CEBody/.test(e.username) && e.position.distanceTo(bot.entity.position) < 24).map(e => e.username) : []
+    nearby: bot.entity ? Object.values(bot.entities).filter(e => isRealPlayer(bot, e) && e.position.distanceTo(bot.entity.position) < 24).map(e => e.username) : []
   })
 })
 const flow = new Flow(bot, console.log, { ready: () => Date.now() > idle.readyAt })
@@ -203,6 +203,9 @@ const commands = {
   },
   tab: async (a) => { const r = await bot.tabComplete(a, true, false, 4000); return r.map(x => typeof x === 'string' ? x : (x.match ?? x.text ?? x)) },
   roster: () => camera.roster(),
+  // player entities with their uuid vs the tab list's: fakes (NPCs wearing a real player's name) do not match
+  ents: (a) => Object.values(bot.entities).filter(e => e.type === 'player' && e !== bot.entity && (!a || (e.username || '').toLowerCase() === a.toLowerCase()))
+    .map(e => { const p = bot.players[e.username]; return { name: e.username, id: e.id, uuid: e.uuid, tabUuid: p ? p.uuid : null, real: isRealPlayer(bot, e), pos: [e.position.x, e.position.y, e.position.z].map(v => Math.round(v * 10) / 10), d: bot.entity ? Math.round(e.position.distanceTo(bot.entity.position)) : null } }),
   entities: () => Object.values(bot.entities).filter(e => e.type === 'player' || e.type === 'other').map(e => ({ id: e.id, type: e.type, name: e.username || e.name, d: Math.round(e.position.distanceTo(bot.entity.position)) })),
   tp: (a) => {
     const p = camera.find(a)

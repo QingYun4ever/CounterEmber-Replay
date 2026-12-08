@@ -4,6 +4,16 @@
 // Only active in a normal game mode (the lobby); spectator = in a match = the camera takes over.
 const { Vec3 } = require('vec3')
 
+// A real (online-mode) player has a version-4 uuid, the same one the tab list has for that name. NPCs wearing a
+// player's name (a fixed "xia_ke" standing in the lobby) have another uuid version and/or no matching tab entry.
+function isRealPlayer (bot, e) {
+  if (!e || e.type !== 'player' || !e.username || !e.uuid || e === bot.entity) return false
+  if (/^CEBody/.test(e.username)) return false
+  if (e.uuid[14] !== '4') return false
+  const p = bot.players[e.username]
+  return !(p && p.uuid && p.uuid !== e.uuid)
+}
+
 const rnd = (a, b) => a + Math.random() * (b - a)
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)]
 
@@ -67,8 +77,8 @@ class Idle {
     if (!this.follow.length) return null
     const me = this.bot.entity.position
     for (const e of Object.values(this.bot.entities)) {
-      if (e.type !== 'player' || !e.username || !e.position || e === this.bot.entity) continue
-      if (this.follow.includes(e.username.toLowerCase()) && this.bot.players[e.username]) return { e, d: e.position.distanceTo(me) }
+      if (!e.position || !this.follow.includes((e.username || '').toLowerCase()) || !isRealPlayer(this.bot, e)) continue
+      return { e, d: e.position.distanceTo(me) }
     }
     return null
   }
@@ -116,8 +126,7 @@ class Idle {
     const me = this.bot.entity.position
     let best = null; let bd = this.lookRange
     for (const e of Object.values(this.bot.entities)) {
-      if (e.type !== 'player' || e === this.bot.entity || !e.position) continue
-      if (!e.username || e.username === this.bot.username || !this.bot.players[e.username]) continue // NPCs / fake players are not in the tab list
+      if (!e.position || !isRealPlayer(this.bot, e) || e.username === this.bot.username) continue
       const d = e.position.distanceTo(me)
       if (d < bd) { bd = d; best = e }
     }
@@ -218,4 +227,4 @@ class Idle {
   info () { return { enabled: this.enabled, scare: this.scare, mode: this.following ? 'follow' : (this._active() ? this.mode : 'off'), follow: this.follow, following: this.following, chat: this.chat, nextChatInSec: this.nextChatAt ? Math.max(0, Math.round((this.nextChatAt - Date.now()) / 1000)) : null } }
 }
 
-module.exports = { Idle }
+module.exports = { Idle, isRealPlayer }
