@@ -35,21 +35,34 @@
     </section>
 
     <section class="glass card">
-      <h2>镜头 <span class="sub" id="cam-sub"></span></h2>
-      <div class="row mb">
-        <button class="pri sm" id="b-tour">开始巡游</button>
-        <label class="hint">每人停留 <input type="number" id="n-dwell" min="200" step="100"> ms</label>
-        <label class="switch"><input type="checkbox" id="c-autotour">进对局后自动巡游</label>
+      <h2>镜头 <span class="sub">对局中</span><span class="grow"></span><span class="hint" id="cam-sub"></span></h2>
+      <div class="settings">
+        <div class="set"><div class="lbl"><b>巡游</b><small id="tour-sub">轮流传送到每个玩家身边，录像里每个人都有镜头</small></div>
+          <div class="ctl"><button class="pri sm" id="b-tour">开始巡游</button></div></div>
+        <div class="set"><div class="lbl"><b>每人停留</b><small>巡游时在一个玩家身边待多久</small></div>
+          <div class="ctl"><input type="number" id="n-dwell" min="200" step="100" class="num-in"><span class="hint">ms</span></div></div>
+        <div class="set"><div class="lbl"><b>进对局后自动巡游</b><small>加入对局 8 秒后开始</small></div>
+          <div class="ctl"><label class="switch"><input type="checkbox" id="c-autotour"></label></div></div>
       </div>
-      <div class="row mb">
-        <label class="switch"><input type="checkbox" id="c-idle">大厅里随机走动、看人</label>
-        <label class="switch"><input type="checkbox" id="c-scare">吓人</label>
-        <label class="switch"><input type="checkbox" id="c-emote">随机发颜文字</label>
-        <label class="switch"><input type="checkbox" id="c-llm">LLM 聊天（被提到时回复）</label><span class="hint" id="llm-sub"></span>
-        <span class="hint" id="idle-sub"></span>
-      </div>
+      <h3 class="subh">玩家</h3>
       <div class="scroll"><table><thead><tr><th>玩家</th><th>队伍</th><th>可见</th><th>距离</th><th></th></tr></thead><tbody id="roster"></tbody></table></div>
       <div class="empty" id="r-empty" hidden>没有其他玩家</div>
+    </section>
+
+    <section class="glass card">
+      <h2>大厅 <span class="sub">不在对局里时</span><span class="grow"></span><span class="hint" id="idle-sub"></span></h2>
+      <div class="settings">
+        <div class="set"><div class="lbl"><b>随机走动、看人</b><small>不会走下边缘，不会离出生点太远</small></div>
+          <div class="ctl"><label class="switch"><input type="checkbox" id="c-idle"></label></div></div>
+        <div class="set"><div class="lbl"><b>吓人</b><small>走到玩家面前盯着看、蹲两下，然后走开</small></div>
+          <div class="ctl"><label class="switch"><input type="checkbox" id="c-scare"></label></div></div>
+        <div class="set"><div class="lbl"><b>跟随</b><small id="follow-sub">看到这些玩家就跟着走（假的 NPC 不算）</small></div>
+          <div class="ctl"><input type="text" id="t-follow" placeholder="玩家名，逗号分隔" spellcheck="false" style="width:180px"></div></div>
+        <div class="set"><div class="lbl"><b>随机颜文字</b><small id="emote-sub">走动或跟随时偶尔说一句 UwU OvO QwQ</small></div>
+          <div class="ctl"><button class="sm" id="b-emote">现在说一句</button><label class="switch"><input type="checkbox" id="c-emote"></label></div></div>
+        <div class="set"><div class="lbl"><b>LLM 聊天</b><small id="llm-sub">有人提到 Paper 时以喵娘身份回复</small></div>
+          <div class="ctl"><label class="switch"><input type="checkbox" id="c-llm"></label></div></div>
+      </div>
     </section>
   </div>
 
@@ -125,10 +138,16 @@ function render (s) {
   if (document.activeElement !== $('n-dwell')) $('n-dwell').value = c.dwellMs
   $('b-tour').textContent = c.tour.running ? '停止巡游' : '开始巡游'
   $('b-tour').className = 'sm ' + (c.tour.running ? 'danger' : 'pri')
-  setHtml('cam-sub', `传送 ${c.stats.tp} 次 · 失败 ${c.stats.fail}${c.tour.target ? ' · 正在看 ' + esc(c.tour.target) : ''}`)
-  $('c-idle').checked = s.idle.enabled; $('c-scare').checked = s.idle.scare; $('c-emote').checked = s.idle.chat
-  $('c-llm').checked = s.llm.enabled; setHtml('llm-sub', s.llm.configured ? `${esc(s.llm.model)} · ${s.llm.stats.calls} 次${s.llm.stats.fails ? ' · 失败 ' + s.llm.stats.fails : ''}${s.llm.stats.lastMs ? ' · ' + (s.llm.stats.lastMs / 1000).toFixed(1) + 's' : ''}${s.llm.busy ? ' · 思考中…' : ''}` : '没有配置 key')
-  setHtml('idle-sub', (m.location === 'lobby' ? '状态: ' + esc(s.idle.mode) + ' · ' : '') + (s.idle.follow.length ? '跟随 ' + esc(s.idle.follow.join(', ')) + (s.idle.following ? ' <span class="tag ok">正在跟随</span>' : ' <span class="hint">（不在视野内）</span>') : '不跟随任何人'))
+  setHtml('cam-sub', `传送 ${c.stats.tp} 次 · 失败 ${c.stats.fail}`)
+  setHtml('tour-sub', c.tour.running ? `正在巡游${c.tour.target ? '，镜头在 <b>' + esc(c.tour.target) + '</b>' : ''}` : '轮流传送到每个玩家身边，录像里每个人都有镜头')
+  const id = s.idle; const L = s.llm
+  $('c-idle').checked = id.enabled; $('c-scare').checked = id.scare; $('c-emote').checked = id.chat; $('c-llm').checked = L.enabled
+  const MODE = { idle: '站着', walk: '走动', approach: '走向玩家', stare: '盯着看', retreat: '走开', follow: '跟随中', off: '—' }
+  setHtml('idle-sub', m.location === 'lobby' ? '现在：' + esc(MODE[id.mode] || id.mode) : '在对局里，大厅功能暂停')
+  if (document.activeElement !== $('t-follow')) $('t-follow').value = id.follow.join(', ')
+  setHtml('follow-sub', id.following ? `<span class="tag ok">正在跟随 ${esc(id.following)}</span>` : (id.follow.length ? '这些玩家不在视野内（假的 NPC 不算）' : '看到这些玩家就跟着走（假的 NPC 不算）'))
+  setHtml('emote-sub', id.chat && id.nextChatInSec != null ? `走动或跟随时偶尔说一句 · 下一句约 ${id.nextChatInSec} 秒后` : '走动或跟随时偶尔说一句 UwU OvO QwQ')
+  setHtml('llm-sub', !L.configured ? '没有配置 key（.auth/llm.json）' : `有人提到 Paper 时以喵娘身份回复 · ${esc(L.model)} · 调用 ${L.stats.calls} 次${L.stats.lastMs ? ' · 上次 ' + (L.stats.lastMs / 1000).toFixed(1) + ' 秒' : ''}${L.stats.fails ? ' · 失败 ' + L.stats.fails : ''}${L.busy ? ' · 思考中…' : ''}`)
   $('r-empty').hidden = c.roster.length > 0
   const ro = c.roster.slice().sort((a, b) => (a.team || '').localeCompare(b.team || '') || a.name.localeCompare(b.name))
   setHtml('roster', ro.map(p => `<tr class="${p.unreachable ? 'off' : ''}"><td>${esc(p.name)}${c.tour.target === p.name ? ' <span class="tag acc">镜头</span>' : ''}</td>
@@ -149,6 +168,8 @@ $('c-autotour').onchange = (e) => cmd('autotour ' + (e.target.checked ? 'on' : '
 $('c-idle').onchange = (e) => cmd('idle ' + (e.target.checked ? 'on' : 'off'))
 $('c-scare').onchange = (e) => cmd('scare ' + (e.target.checked ? 'on' : 'off'))
 $('c-emote').onchange = (e) => cmd('emote ' + (e.target.checked ? 'on' : 'off'))
+$('t-follow').onchange = (e) => cmd('follow ' + (e.target.value.trim() || 'off'))
+$('b-emote').onclick = () => cmd('emote now')
 $('c-llm').onchange = (e) => cmd('llm ' + (e.target.checked ? 'on' : 'off'))
 $('b-tour').onclick = () => cmd(S && S.camera.tour.running ? 'tour stop' : `tour ${$('n-dwell').value}`)
 $('b-hub').onclick = () => { if (confirm('发送 /ce hub 回大厅？')) cmd('hub') }
