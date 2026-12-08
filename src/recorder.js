@@ -4,6 +4,7 @@ const path = require('path')
 const { McprWriter } = require('./mcpr')
 const { downloadPack } = require('./packs')
 const { BossBars } = require('./bossbar')
+const { TabState } = require('./tabstate')
 const { createDeserializer } = require('minecraft-protocol/src/transforms/serializer')
 
 // Large packets we do not re-validate (decoding them twice is wasteful and they are well-formed).
@@ -18,6 +19,8 @@ const DROP = new Set([
   'select_known_packs', 'feature_flags'
 ])
 // 'login' in play state IS needed (join game) -- do not drop. (login_play above is a no-op alias guard.)
+
+const worldOf = (d) => { const w = (d && d.worldState) || d || {}; return w.name || String(w.dimension) } // match worlds are minecraft:ce_pool_N, the lobby minecraft:overworld
 
 class Recorder {
   constructor (client, opts) {
@@ -39,7 +42,7 @@ class Recorder {
   }
 
   _freshEpoch () {
-    return { config: [], login: null, chunks: new Map(), extra: [], packs: [], bars: new BossBars(this.opts.version) }
+    return { config: [], login: null, chunks: new Map(), extra: [], packs: [], bars: new BossBars(this.opts.version), tab: new TabState(this.opts.version), world: null }
   }
 
   _onConfigStart () {
@@ -95,9 +98,25 @@ class Recorder {
       if (this._pendingAuto) { this._pendingAuto = false; this.start(this.label, true); return }
     } else {
       switch (meta.name) {
-        case 'login': e.login = buf; e.chunks.clear(); e.bars.clear(); break
+        case 'login': e.login = buf; e.chunks.clear(); e.bars.clear(); e.tab.clear(); e.world = worldOf(data); break
         case 'boss_bar': e.bars.apply(data); break
-        case 'respawn': e.chunks.clear(); e.extra = [buf]; break
+        case 'player_info': case 'player_remove': case 'teams': e.tab.apply(meta.name, data); break
+        case 'respawn': {
+          e.chunks.clear(); e.extra = [buf]
+          const world = worldOf(data)
+          const was = e.world
+          e.world = world
+          // One file per match: a change of world (lobby <-> ce_pool_N) is the boundary. The old file is sealed (kept only
+          // if it was marked), the new one starts with this respawn and the tab list / team state it needs.
+          // (The respawn back to the lobby still says gamemode spectator; the switch to survival follows later.)
+          if (this.writer && was && world !== was && this.opts.splitByMatch !== false) {
+            this._seal(e.packs).catch(console.error)
+            this.start(world.startsWith('minecraft:ce_pool') ? this.label : 'lobby', false)
+            this.keep = false // kept only once index.js confirms we really are watching a match (rec.begin)
+            return // the respawn is already the last packet of the prefix
+          }
+          break
+        }
         case 'map_chunk': e.chunks.set(data.x + ',' + data.z, buf); break
         case 'unload_chunk': e.chunks.delete(data.chunkX + ',' + data.chunkZ); break
       }
@@ -153,6 +172,7 @@ class Recorder {
       if (e.login) this.writer.write(0, e.login)
       for (const b of e.extra) this.writer.write(0, b)
       for (const b of e.bars.snapshot()) this.writer.write(0, b) // else ReplayMod NPEs on the first boss bar update
+      for (const b of e.tab.snapshot()) this.writer.write(0, b) // tab list + teams: vanilla drops players it has no player_info for
       for (const b of e.chunks.values()) this.writer.write(0, b)
     } else {
       // config packet that triggered us was already pushed to epoch.config; write it.

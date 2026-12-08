@@ -60,15 +60,18 @@ c.on('session', () => console.log('[net] session ok (auth done)'))
 let cmdNodes = null
 c.on('packet', (d, m) => {
   pkts++
+  if (m.state === 'play' && !/^(entity_|rel_entity|map_chunk|update_light|block_|sync_entity|bundle|spawn_entity|chunk_|update_time|world_)/.test(m.name)) { ring.push(Date.now() % 100000 + ' ' + m.name); if (ring.length > 40) ring.shift() }
   if (m.name === 'declare_commands' && m.state === 'play') cmdNodes = d.nodes
   if (m.state === 'configuration' && m.name !== 'registry_data') {
     const brief = JSON.stringify(d, (k, v) => (typeof v === 'string' && v.length > 120 ? v.slice(0, 120) + '...' : v))
     console.log(`[cfg<-] ${m.name} ${brief.length > 300 ? brief.slice(0, 300) + '...' : brief}`)
   }
 })
+const ring = [] // last play packets, to see what the server did right before it threw us out of a match
 const origWrite = c.write.bind(c)
 c.write = (name, params) => { if (c.state === 'configuration') console.log(`[cfg->] ${name} ${JSON.stringify(params)}`); return origWrite(name, params) }
 require('./guard').install(c, cfg.version) // outermost wrapper: nothing invalid for the current state reaches the wire
+{ const w = c.write.bind(c); c.write = (name, params) => { if (c.state === 'play' && !/^(position|position_look|look|flying|keep_alive|pong|entity_action)$/.test(name) || name === 'spectate') ring.push(Date.now() % 100000 + ' OUT ' + name); return w(name, params) } } // diagnostics: what we sent before the server threw us out
 bot.on('resourcePack', (...a) => console.log('[resourcePack]', a.map(String).join(' | ')))
 c.on('end', (r) => console.log('[net] client end:', r))
 c.on('error', (e) => console.log('[net] client error:', e && e.message))
@@ -84,6 +87,7 @@ bot.once('login', () => { if (cfg.autoFlow === true && cfg.flow && cfg.flow.leng
 bot.on('login', () => { if (mcfg.autoPoll !== false) matches.pollSoon(mcfg.pollDelayMs || 20000) })
 matches.on('joined', (id) => {
   matchlog.start(id)
+  rec.label = ((matches.list.find(x => x.id === id) || {}).map || 'match') + '_' + id.slice(0, 8) // names the file that starts at the coming respawn
   camera.resetCooldowns()
   // keep the recording only once we really are spectating (a join can fail or the match can end within seconds)
   setTimeout(() => {
@@ -97,6 +101,9 @@ matches.on('joined', (id) => {
 })
 matches.on('left', (why) => {
   camera.stopTour()
+  const blamed = why.startsWith('back in lobby') ? camera.blameLastTp() : null
+  if (blamed) console.log(`[camera] thrown out right after teleporting to ${blamed}; not teleporting to them for 10 min`)
+  console.log('[net] before leaving: ' + ring.slice(-25).join(' | '))
   matchlog.discard(); matchlog.end(why)
   if (rec.recording) rec.mark('left: ' + why)
   // A recording that spans many matches gets big and cannot be opened until it is sealed: after a match, once the file is

@@ -8,7 +8,8 @@ class Camera {
     this.timer = null
     this.stats = { tp: 0, ok: 0, fail: 0 }
     this.seen = new Map() // name -> last time we were close enough to see the entity
-    this.cool = new Map() // name -> do not retry before (players the server would not teleport us to)
+    this.cool = new Map()
+    this.poison = new Map() // name -> do not retry before (players the server would not teleport us to)
     this.tourInfo = { running: false, dwellMs: 1200, target: null }
   }
 
@@ -48,6 +49,7 @@ class Camera {
       const on = () => fin(true)
       const t = setTimeout(() => fin(false), waitMs)
       this.bot.once('forcedMove', on)
+      this.lastTp = { name: p.name, at: Date.now() }
       this.bot._client.write('spectate', { target: p.uuid })
     })
   }
@@ -72,6 +74,14 @@ class Camera {
   // Forget which players were unreachable (call when entering another match).
   resetCooldowns () { this.cool.clear() }
 
+  // The server threw us out of the match right after teleporting to this player: leave them alone for a while.
+  blameLastTp (windowMs = 3000, forMs = 10 * 60000) {
+    const t = this.lastTp
+    if (!t || Date.now() - t.at > windowMs) return null
+    this.poison.set(t.name, Date.now() + forMs)
+    return t.name
+  }
+
   // Cycle through players. dwellMs: time spent next to each one. A player the server will not teleport us to
   // (other world / other match) is skipped for cooldownMs. Only runs while we are spectators.
   tour ({ dwellMs = 1200, includeSpectators = false, only = null, cooldownMs = 20000, teamPrefix = 'ember_' } = {}) {
@@ -83,10 +93,11 @@ class Camera {
       while (running) {
         if (!this.bot.game || this.bot.game.gameMode !== 'spectator') { await sleep(1000); continue }
         const now = Date.now()
-        const list = this.roster().filter(p => (includeSpectators || p.gm !== 3) && (!teamPrefix || (p.team || '').startsWith(teamPrefix) || p.visible) && (!only || only.includes(p.name)) && !((this.cool.get(p.name) || 0) > now))
+        const list = this.roster().filter(p => (includeSpectators || p.gm !== 3) && (!teamPrefix || (p.team || '').startsWith(teamPrefix) || p.visible) && (!only || only.includes(p.name)) && !((this.cool.get(p.name) || 0) > now) && !((this.poison.get(p.name) || 0) > now))
         if (!list.length) { await sleep(1000); continue }
         const p = list[i++ % list.length]
         const ok = await this.tp(p)
+        console.log(`[net] camera tp ${p.name} (${p.team || '-'}) -> ${ok ? 'ok' : 'FAILED'}`)
         if (!running) break
         if (ok) { this.seen.set(p.name, Date.now()); this.tourInfo.target = p.name; await sleep(list.length === 1 ? Math.max(dwellMs, 5000) : dwellMs) } // a lone target does not need re-teleporting every second
         else this.cool.set(p.name, Date.now() + cooldownMs)

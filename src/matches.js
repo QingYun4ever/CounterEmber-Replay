@@ -63,7 +63,10 @@ class Matches extends EventEmitter {
   _left (why) {
     if (!this.current) return
     console.log(`[matches] left ${this.current.slice(0, 8)} (${why})`)
-    this.banned.set(this.current, Date.now() + 90000)
+    // The server sends spectators back to the lobby at the end of every round, and refuses joins while a round is ending:
+    // both mean 'try again shortly'. Anything else (match over, server switch) gets a long pause.
+    const pause = /^back in lobby/.test(why) ? 3000 : /refused/.test(why) ? 12000 : 90000
+    this.banned.set(this.current, Date.now() + pause)
     this.current = null
     this._missing = 0
     this.emit('left', why)
@@ -117,6 +120,7 @@ class Matches extends EventEmitter {
   }
 
   wanted (m) { return this.modes.includes(m.mode) }
+  joinable (m) { return this.wanted(m) && m.name !== 'Ended' && m.ct + m.t > 0 }
 
   async tick () {
     const l = await this.refresh()
@@ -128,8 +132,8 @@ class Matches extends EventEmitter {
       this.bot.chat('/ce hub')
       await sleep(3000)
     }
-    const next = this.list.find(m => this.wanted(m) && (this.banned.get(m.id) || 0) < now && m.ct + m.t > 0) // an empty match cannot be spectated
-    if (this.auto && !this.current && next && now - this.lastJoinAt > 10000) this.join(next.id)
+    const next = this.list.find(m => this.joinable(m) && (this.banned.get(m.id) || 0) < now) // an empty match cannot be spectated
+    if (this.auto && !this.current && next && now - this.lastJoinAt > 3000) this.join(next.id)
   }
 
   setPolling (on, ms) {
@@ -140,7 +144,9 @@ class Matches extends EventEmitter {
     const loop = async () => {
       if (!this.polling) return
       try { await this.tick() } catch (e) { console.warn('[matches] refresh failed: ' + e.message) }
-      if (this.polling) this._pollTimer = setTimeout(loop, this.pollMs)
+      // while there is something to join and we are not in a match, look again quickly (a round ends every minute or so)
+      const quick = this.auto && !this.current && this.list.some(m => this.joinable(m))
+      if (this.polling) this._pollTimer = setTimeout(loop, quick ? Math.min(this.pollMs, 5000) : this.pollMs)
     }
     this._pollTimer = setTimeout(loop, 0)
     return `polling every ${this.pollMs / 1000}s`

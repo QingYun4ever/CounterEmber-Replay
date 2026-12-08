@@ -38,7 +38,8 @@ class MatchLog {
     this.pending = null
     this._finish(this.cur)
     e.file = this.rec.file
-    e.offsetMs = Math.max(0, e.joinedAt - this.rec.t0)
+    e.t0 = this.rec.t0
+    e.offsetMs = Math.max(0, e.joinedAt - e.t0)
     let d = this.docs.get(e.file)
     if (!d) { d = { file: require('path').basename(e.file), recordingStartedAt: this.rec.t0, recordingStartedAtText: time.fmtSec(this.rec.t0), timezone: 'Asia/Shanghai (UTC+8)', matches: [] }; this.docs.set(e.file, d) }
     d.matches.push(e)
@@ -54,7 +55,7 @@ class MatchLog {
     if (!e || e.leftAt) return
     e.leftAt = Date.now()
     e.leftAtText = time.fmtSec(e.leftAt)
-    e.leftOffsetMs = e.file === this.rec.file && this.rec.recording ? e.leftAt - this.rec.t0 : null
+    e.leftOffsetMs = e.t0 ? e.leftAt - e.t0 : null
     e.durationMs = e.leftAt - e.joinedAt
     e.result = why
     this._save(e)
@@ -83,7 +84,7 @@ class MatchLog {
     for (const t of text.split('\n').map(s => s.trim().replace(/^\|\s*/, '')).filter(Boolean)) {
       if (NOISE.some(re => re.test(t))) continue
       if (/^(已加入对局旁观|无法加入该对局)/.test(t)) continue
-      e.chat.push({ t: Date.now(), off: e.file === this.rec.file ? Date.now() - this.rec.t0 : null, text: t })
+      e.chat.push({ t: Date.now(), off: e.t0 ? Date.now() - e.t0 : null, text: t })
       if (e.chat.length > 600) e.chat.shift()
     }
   }
