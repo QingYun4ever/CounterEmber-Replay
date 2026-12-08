@@ -11,6 +11,7 @@ const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1'])
 
 // Token for non-loopback binds: config value, else a random one kept in <tokenFile> so the URL survives restarts.
 function resolveToken (host, token, tokenFile) {
+  if (token === false) return null // webui.token: false -> no authentication (trusted LAN)
   if (token) return String(token)
   if (LOOPBACK.has(host)) return null
   try { const t = fs.readFileSync(tokenFile, 'utf8').trim(); if (t) return t } catch (e) { /* create */ }
@@ -22,6 +23,7 @@ function resolveToken (host, token, tokenFile) {
 const same = (a, b) => { const x = Buffer.from(String(a)); const y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y) }
 
 function startWebUI ({ port, host = '127.0.0.1', token, tokenFile = './.auth/webui-token', getState, handle, logger, recordingsDir }) {
+  const open = token === false
   token = resolveToken(host, token, tokenFile)
   const page = path.join(__dirname, '..', 'web', 'index.html')
   const clients = new Set()
@@ -30,7 +32,7 @@ function startWebUI ({ port, host = '127.0.0.1', token, tokenFile = './.auth/web
   // A web page in the user's browser must not be able to drive the bot (CSRF / DNS rebinding).
   const trusted = (req) => {
     // With a token the secret is the protection (the Host may be any name/IP); without one only loopback names pass.
-    if (!token && !LOCAL.has((req.headers.host || '').replace(/:\d+$/, ''))) return false
+    if (!token && !open && !LOCAL.has((req.headers.host || '').replace(/:\d+$/, ''))) return false
     if (req.headers.origin) { try { return new URL(req.headers.origin).host === req.headers.host } catch (e) { return false } }
     return true
   }
@@ -117,7 +119,7 @@ function startWebUI ({ port, host = '127.0.0.1', token, tokenFile = './.auth/web
   server.on('error', (e) => console.warn('[webui] ' + e.message))
   server.listen(port, host, () => {
     const shown = host === '0.0.0.0' || host === '::' ? '<this-machine-ip>' : host
-    console.log(`[webui] http://${shown}:${port}/${token ? '?token=' + token : ''}${token ? '  (plain http: the token is visible on the network)' : ''}`)
+    console.log(`[webui] http://${shown}:${port}/${token ? '?token=' + token : ''}${token ? '  (plain http: the token is visible on the network)' : open ? '  (no authentication: anyone who can reach this port controls the bot)' : ''}`)
   })
   return server
 }

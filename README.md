@@ -66,3 +66,5 @@ verification is over (`waitFor: {event: "ready"}`), then `/server ce-1`. Lobby w
 - Only game modes in `matches.modes` (default `bomb_defusal`) are auto-joined; `practice` rooms are skipped. If the server parks the bot in a room it did not choose, the bot sends `/ce hub` first (the server refuses a second spectate).
 - Next to every recording `X.mcpr` there is `X.mcpr.json`: for each match in the file the map/mode, start/end time, duration, offsets into the recording, players seen (name, team), all match chat, and the chat around the end of the match (rating/summary lines). The web UI lists them under "录像文件" and offers downloads (`/api/rec/<file>.mcpr` and `.json`).
 - The camera tour only teleports to players of the match (team prefix `matches.tourTeamPrefix`, default `ember_`); teleporting to someone in the lobby made the server throw the bot out of the match.
+
+- `webui.token: false` in config.json turns the token off (trusted LAN only). Browsers from other sites are still refused (Origin must match the Host), but anyone who can reach the port can control the bot.
