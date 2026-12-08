@@ -145,3 +145,26 @@ details summary{cursor:pointer;color:var(--fg2);padding:4px 0}
 .logs{height:calc(100vh - 170px);overflow:auto;font:12px/1.6 var(--mono);padding:8px 14px}
 .logs .l-debug{color:#9aa3b5}.logs .l-warn{color:var(--warn)}.logs .l-error{color:var(--err)}
 table.statt{table-layout:fixed}table.statt th:first-child{width:32%}
+
+/* dark terminal for the console and the log page: better contrast than white glass */
+.console{background:rgba(16,19,28,.93)!important;border-color:rgba(255,255,255,.08)!important;color:#d9dee8;box-shadow:0 14px 40px rgba(15,20,40,.28)!important}
+.console .head h2{color:#f1f4f9}.console .hint{color:#7d879a}
+.console .head .switch{color:#b8c0cf}
+.console .out{background:#0c0f16;border-color:rgba(255,255,255,.07);color:#d9dee8}
+.console .ln:hover,.logs .ln:hover{background:rgba(255,255,255,.05)}
+.console .ln .ts{color:#556074}
+.console .ln.sys{color:#8b93a5}.console .ln.sys .tg{color:#6b7488}
+.console .ln .tg{color:#7d879a}
+.console .ln.match .tg{color:#7aa7ff}.console .ln.rec .tg{color:#4ade80}.console .ln.cam .tg{color:#c4a1ff}
+.console .ln.warn{color:#fbbf24}.console .ln.error{color:#f87171}
+.console .ln.cmd{color:#c4a1ff}.console .ln.res{color:#aab3c3}
+.console .ln.round{color:#fff}
+.console .ln.me{background:rgba(122,167,255,.08)}.console .ln.me .who{color:#7aa7ff}
+.console button:not(.pri){background:rgba(255,255,255,.06);color:#cfd5e1;border-color:rgba(255,255,255,.12)}
+.console button:not(.pri):hover{background:rgba(255,255,255,.12);border-color:rgba(122,167,255,.5);box-shadow:none}
+.console .prompt{background:#0c0f16;border-color:rgba(255,255,255,.14)}
+.console .prompt:focus-within{border-color:#5590ff;box-shadow:0 0 0 3px rgba(85,144,255,.22)}
+.console .prompt span{color:#7aa7ff}.console .prompt input{color:#eef1f6}.console .prompt input::placeholder{color:#566073}
+.console .suggest{color:#7d879a}
+.logs{background:#0c0f16!important;color:#d9dee8;border-color:rgba(255,255,255,.08)!important}
+.logs .ts{color:#556074!important}.logs .l-debug{color:#6b7488}.logs .l-warn{color:#fbbf24}.logs .l-error{color:#f87171}

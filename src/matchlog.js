@@ -111,8 +111,7 @@ class MatchLog {
       }
       if ((m = t.match(OVER))) { e.result = e.result || { winner: null, teams: {} }; e.result.winner = m[1]; changed = true; continue }
       if ((m = t.match(STATS_URL))) { e.statsUrl = m[1]; changed = true; continue }
-      e.chat.push({ time: time.fmtSec(), offsetMs: this._off(), text: t })
-      if (e.chat.length > 2000) e.chat.shift()
+      // anything else is a server broadcast (ads, anti-cheat kicks, account warnings): not match chat
     }
     if (changed) this._save()
   }

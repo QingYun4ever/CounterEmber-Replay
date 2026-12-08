@@ -13,7 +13,7 @@ class Console {
     this.hist = JSON.parse(localStorage.getItem('rb-hist') || '[]')
     this.hi = this.hist.length
     this.commands = []
-    this.showSys = localStorage.getItem('rb-sys') !== '0'
+    this.showSys = localStorage.getItem('rb-sys') === '1'
     $('cs-sys').checked = this.showSys
     $('cs-sys').onchange = (e) => { this.showSys = e.target.checked; localStorage.setItem('rb-sys', this.showSys ? '1' : '0'); this.redraw() }
     $('cs-clear').onclick = () => { this.all = []; this.start = 0; this.out.innerHTML = '' }
@@ -37,7 +37,7 @@ class Console {
       const t = r[1].replace(/^[ \t]*\|[ \t]?/gm, '').replace(/\n{2,}/g, '\n').trim()
       if (!t) return null
       if (/^回合结束！|^比赛结束！/.test(t)) return { cls: 'round', html: `${ts}${esc(t)}` }
-      return { cls: 'sys', sys: true, html: `${ts}${esc(t)}` }
+      return { cls: 'sys', sys: true, html: `${ts}<span class="tg">系统</span>${esc(t).replace(/\n/g, '\n' + ' '.repeat(9) + '<span class="tg"></span>')}` }
     }
     if ((r = m.match(/^\[ui\] > ([\s\S]*)$/))) return { cls: 'cmd', html: `${ts}› ${esc(r[1])}` }
     if ((r = m.match(/^\[ui\] < ([\s\S]*)$/))) return { cls: 'res', html: `${ts}${esc(r[1])}` }
@@ -52,7 +52,7 @@ class Console {
     return { cls: e.level, html: `${ts}${esc(m)}` }
   }
 
-  _color (name) { let h = 0; for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return `hsl(${h % 360} 55% 42%)` }
+  _color (name) { let h = 0; for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return `hsl(${h % 360} 70% 70%)` }
 
   _line (x) { return `<div class="ln ${x.cls}">${x.html}</div>` }
   _visible (x) { return this.showSys || !x.sys }

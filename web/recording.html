@@ -35,7 +35,7 @@ async function load () {
   const ct = rounds.filter(r => TEAMS[r.winner] === 'ct').length
   const t = rounds.filter(r => TEAMS[r.winner] === 't').length
   const RS = { elimination: '全歼', bomb_defused: '拆弹', bomb_exploded: '爆炸', time: '时间到', timeout: '时间到' }
-  const chat = m.chat || []
+  const chat = (m.chat || []).filter(c => c.from) // older files also kept server broadcasts
   setHtml('page', `
   <section class="glass card" style="margin-bottom:18px">
     <div class="now">
