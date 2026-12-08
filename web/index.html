@@ -147,7 +147,7 @@ function render (s) {
   if (document.activeElement !== $('t-follow')) $('t-follow').value = id.follow.join(', ')
   setHtml('follow-sub', id.following ? `<span class="tag ok">正在跟随 ${esc(id.following)}</span>` : (id.follow.length ? '这些玩家不在视野内（假的 NPC 不算）' : '看到这些玩家就跟着走（假的 NPC 不算）'))
   setHtml('emote-sub', id.chat && id.nextChatInSec != null ? `走动或跟随时偶尔说一句 · 下一句约 ${id.nextChatInSec} 秒后` : '走动或跟随时偶尔说一句 UwU OvO QwQ')
-  setHtml('llm-sub', !L.configured ? '没有配置 key（.auth/llm.json）' : `有人提到 Paper 时以喵娘身份回复 · ${esc(L.model)} · 调用 ${L.stats.calls} 次${L.stats.lastMs ? ' · 上次 ' + (L.stats.lastMs / 1000).toFixed(1) + ' 秒' : ''}${L.stats.fails ? ' · 失败 ' + L.stats.fails : ''}${L.busy ? ' · 思考中…' : ''}`)
+  setHtml('llm-sub', !L.configured ? '没有配置 key（.auth/llm.json）' : `有人提到 Paper 时以喵娘身份回复 · ${esc(L.model)} · 调用 ${L.stats.calls} 次${L.stats.tools ? " · 查战绩 " + L.stats.tools + " 次" : ""}${L.stats.lastMs ? ' · 上次 ' + (L.stats.lastMs / 1000).toFixed(1) + ' 秒' : ''}${L.stats.fails ? ' · 失败 ' + L.stats.fails : ''}${L.busy ? ' · 思考中…' : ''}`)
   $('r-empty').hidden = c.roster.length > 0
   const ro = c.roster.slice().sort((a, b) => (a.team || '').localeCompare(b.team || '') || a.name.localeCompare(b.name))
   setHtml('roster', ro.map(p => `<tr class="${p.unreachable ? 'off' : ''}"><td>${esc(p.name)}${c.tour.target === p.name ? ' <span class="tag acc">镜头</span>' : ''}</td>

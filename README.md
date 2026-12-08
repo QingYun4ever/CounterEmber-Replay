@@ -98,3 +98,9 @@ model and key live in `.auth/llm.json` (`{"baseUrl","model","apiKey"}`, gitignor
 line from the same player is answered once, only in the lobby (`lobbyOnly`), never a `/command`. A reply also pushes the
 next random emoticon back by a minute. Console: `llm on|off`, `llm try <text>` (answer shown only here), `llm ask <text>`
 (answer in chat), `llm ctx`, `llm clear`, `llm all|mention`.
+
+LLM tools (function calls, `llm.tools: false` to turn off): `player_stats`, `recent_matches`, `match_detail`,
+`leaderboard` (metric rating/kills/kd/adr/kast/hsRate/plants/defuses; period all/today/yesterday), `live_matches`,
+`server_overview` from the public IMC.RE stats API (`https://api.imc.re/stats/...`, the same data as
+www.imc.re/stats/counterember; cached 30–60 s), and `current_recording` (the match the bot is recording).
+"我" in a question means the player who asked.

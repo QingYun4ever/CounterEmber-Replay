@@ -41,7 +41,7 @@ const matches = new Matches(bot, { pollMs: mcfg.pollMs || 15000, auto: mcfg.auto
 let autoTour = mcfg.autoTour !== false
 const matchlog = new (require('./matchlog').MatchLog)({ bot, camera, rec, matches })
 const idle = new Idle(bot, cfg.idle || {})
-const llm = new (require('./llm').LLMChat)(bot, { ...cfg.llm, onSay: () => { idle.nextChatAt = Math.max(idle.nextChatAt, Date.now() + 60000) } }, { // no random emoticon right after a reply
+const llm = new (require('./llm').LLMChat)(bot, { ...cfg.llm, tools: cfg.llm?.tools === false ? null : require('./llmtools').makeTools({ matches, matchlog, rec }), onSay: () => { idle.nextChatAt = Math.max(idle.nextChatAt, Date.now() + 60000) } }, { // no random emoticon right after a reply
   authDir: cfg.profilesFolder || './.auth',
   state: () => ({
     location: matches.location,
