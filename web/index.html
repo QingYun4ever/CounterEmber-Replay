@@ -44,6 +44,7 @@
       <div class="row mb">
         <label class="switch"><input type="checkbox" id="c-idle">大厅里随机走动、看人</label>
         <label class="switch"><input type="checkbox" id="c-scare">吓人</label>
+        <label class="switch"><input type="checkbox" id="c-emote">随机发颜文字</label>
         <span class="hint" id="idle-sub"></span>
       </div>
       <div class="scroll"><table><thead><tr><th>玩家</th><th>队伍</th><th>可见</th><th>距离</th><th></th></tr></thead><tbody id="roster"></tbody></table></div>
@@ -124,7 +125,7 @@ function render (s) {
   $('b-tour').textContent = c.tour.running ? '停止巡游' : '开始巡游'
   $('b-tour').className = 'sm ' + (c.tour.running ? 'danger' : 'pri')
   setHtml('cam-sub', `传送 ${c.stats.tp} 次 · 失败 ${c.stats.fail}${c.tour.target ? ' · 正在看 ' + esc(c.tour.target) : ''}`)
-  $('c-idle').checked = s.idle.enabled; $('c-scare').checked = s.idle.scare
+  $('c-idle').checked = s.idle.enabled; $('c-scare').checked = s.idle.scare; $('c-emote').checked = s.idle.chat
   setHtml('idle-sub', (m.location === 'lobby' ? '状态: ' + esc(s.idle.mode) + ' · ' : '') + (s.idle.follow.length ? '跟随 ' + esc(s.idle.follow.join(', ')) + (s.idle.following ? ' <span class="tag ok">正在跟随</span>' : ' <span class="hint">（不在视野内）</span>') : '不跟随任何人'))
   $('r-empty').hidden = c.roster.length > 0
   const ro = c.roster.slice().sort((a, b) => (a.team || '').localeCompare(b.team || '') || a.name.localeCompare(b.name))
@@ -145,6 +146,7 @@ $('c-auto').onchange = (e) => cmd('auto ' + (e.target.checked ? 'on' : 'off'))
 $('c-autotour').onchange = (e) => cmd('autotour ' + (e.target.checked ? 'on' : 'off'))
 $('c-idle').onchange = (e) => cmd('idle ' + (e.target.checked ? 'on' : 'off'))
 $('c-scare').onchange = (e) => cmd('scare ' + (e.target.checked ? 'on' : 'off'))
+$('c-emote').onchange = (e) => cmd('emote ' + (e.target.checked ? 'on' : 'off'))
 $('b-tour').onclick = () => cmd(S && S.camera.tour.running ? 'tour stop' : `tour ${$('n-dwell').value}`)
 $('b-hub').onclick = () => { if (confirm('发送 /ce hub 回大厅？')) cmd('hub') }
 $('b-stop').onclick = () => { if (confirm('保存并结束当前录像？')) cmd('rec stop') }

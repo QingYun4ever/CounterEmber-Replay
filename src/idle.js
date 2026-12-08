@@ -18,6 +18,12 @@ class Idle {
     this.follow = (opts.follow || []).map(n => n.toLowerCase())
     this.followDist = opts.followDist || 2.5
     this.following = null
+    // now and then say an emoticon in the lobby while wandering or following (not too often: servers mute spam)
+    this.chat = opts.chat !== false
+    this.emotes = opts.emotes || ['UwU', 'OvO', 'QwQ', 'OwO', 'qwq', 'awa', 'TwT', '>w<', '^w^', 'owo', 'Orz', '(=^･ω･^=)', '(｡･ω･｡)', 'ヾ(•ω•`)o', '(￣▽￣)', '(´・ω・`)', '(*/ω＼*)', 'ε=ε=ε=┌(;￣▽￣)┘']
+    this.chatEvery = opts.chatEverySec || [90, 240] // seconds between lines, random in this range
+    this.nextChatAt = 0
+    this.lastEmote = null
     this.mode = 'idle' // idle | walk | approach | stare | retreat
     this.until = 0
     this.heading = 0
@@ -28,7 +34,7 @@ class Idle {
     this.lastMoveCheck = 0
     this.timer = null
     // The join check ("do not move") must be over before we start moving.
-    bot.on('login', () => { this.readyAt = Date.now() + 12000; this.anchor = null })
+    bot.on('login', () => { this.readyAt = Date.now() + 12000; this.anchor = null; this.nextChatAt = 0 })
     bot.on('message', (m) => {
       const t = m.toString()
       if (/机器人检测已开始/.test(t)) this.readyAt = Date.now() + 20000
@@ -37,6 +43,18 @@ class Idle {
   }
 
   start () { if (!this.timer) this.timer = setInterval(() => { try { this._tick() } catch (e) { console.warn('[idle] ' + e.message) } }, 200) }
+
+  _maybeChat (tgt) {
+    if (!this.chat || !this.emotes.length || !this._inLobby() || !(tgt || this._active())) return
+    const now = Date.now()
+    if (!this.nextChatAt) { this.nextChatAt = now + 1000 * rnd(20, this.chatEvery[0]); return }
+    if (now < this.nextChatAt) return
+    this.nextChatAt = now + 1000 * rnd(this.chatEvery[0], this.chatEvery[1])
+    let e = pick(this.emotes)
+    for (let i = 0; i < 5 && e === this.lastEmote && this.emotes.length > 1; i++) e = pick(this.emotes)
+    this.lastEmote = e
+    this.bot.chat(e)
+  }
 
   _inLobby () {
     const b = this.bot
@@ -124,6 +142,7 @@ class Idle {
   _tick () {
     const b = this.bot
     const tgt = this._inLobby() ? this._followTarget() : null
+    this._maybeChat(tgt)
     if (tgt) return this._followStep(tgt)
     if (this.following) {
       console.log(`[idle] lost sight of ${this.following}`)
@@ -196,7 +215,7 @@ class Idle {
     }
   }
 
-  info () { return { enabled: this.enabled, scare: this.scare, mode: this.following ? 'follow' : (this._active() ? this.mode : 'off'), follow: this.follow, following: this.following } }
+  info () { return { enabled: this.enabled, scare: this.scare, mode: this.following ? 'follow' : (this._active() ? this.mode : 'off'), follow: this.follow, following: this.following, chat: this.chat, nextChatInSec: this.nextChatAt ? Math.max(0, Math.round((this.nextChatAt - Date.now()) / 1000)) : null } }
 }
 
 module.exports = { Idle }

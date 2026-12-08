@@ -160,6 +160,11 @@ const commands = {
     else if (a) idle.follow = a.split(/[\s,]+/).filter(Boolean).map(n => n.toLowerCase())
     return `follow in the lobby: ${idle.follow.join(', ') || '(nobody)'}${idle.following ? ' | now following ' + idle.following : ''}`
   },
+  emote: (a) => {
+    if (a === 'now') { idle.nextChatAt = 1; return 'saying one now (if in the lobby)' }
+    if (a) idle.chat = a !== 'off'
+    return `lobby emotes: ${idle.chat} (every ${idle.chatEvery[0]}-${idle.chatEvery[1]} s; ${idle.emotes.join(' ')})`
+  },
   scare: (a) => { idle.scare = a !== 'off'; return `scare players (approach and stare): ${idle.scare}` },
   autotour: (a) => { autoTour = a !== 'off'; return `auto tour: ${autoTour}` },
   // Brigadier tree the server sent: `cmds ce game` lists what can follow /ce game (the server does not answer tab-complete)
