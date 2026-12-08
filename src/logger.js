@@ -9,7 +9,7 @@ const util = require('util')
 const EventEmitter = require('events')
 
 const LEVELS = { debug: 0, info: 1, warn: 2, error: 3 }
-const DEBUG_RE = [/^\[(net|cfg<-|cfg->|resourcePack)\]/, /^\[rec\] trimmed/, /^\[bot\] gamemode/, /^\[chat\] .*CT:\d+\s+T:\d+\s+旁观:\d+/, /^\[matches\] poll -> /]
+const DEBUG_RE = [/^\[(net|cfg<-|cfg->|resourcePack)\]/, /^\[rec\] trimmed/, /^\[bot\] gamemode/, /^\[server\] .*CT:\d+\s+T:\d+\s+旁观:\d+/, /^\[server\] === 活跃对局/, /^\[actionbar\]/, /^\[server\][\s|]*\[喊话\]/, /^\[matches\] poll -> /]
 
 class Logger extends EventEmitter {
   install ({ dir = './logs', consoleLevel = 'info', max = 5000 } = {}) {

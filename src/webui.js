@@ -22,10 +22,20 @@ function resolveToken (host, token, tokenFile) {
 }
 const same = (a, b) => { const x = Buffer.from(String(a)); const y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y) }
 
-function startWebUI ({ port, host = '127.0.0.1', token, tokenFile = './.auth/webui-token', getState, handle, logger, recordingsDir }) {
+function startWebUI ({ port, host = '127.0.0.1', token, tokenFile = './.auth/webui-token', getState, handle, commands = () => [], logger, recordingsDir }) {
   const open = token === false
   token = resolveToken(host, token, tokenFile)
-  const page = path.join(__dirname, '..', 'web', 'index.html')
+  const WEB = path.join(__dirname, '..', 'web')
+  const FONTS = path.join(path.dirname(require.resolve('@fontsource/jetbrains-mono/package.json')), 'files')
+  const PAGES = { '/': 'index.html', '/recordings': 'recordings.html', '/logs': 'logs.html' }
+  const TYPES = { '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' }
+  const sendFile = (res, f, cache) => {
+    if (!fs.existsSync(f)) { res.writeHead(404); return res.end('not found') }
+    res.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'text/html; charset=utf-8', 'cache-control': cache ? 'max-age=86400' : 'no-store' })
+    fs.createReadStream(f).pipe(res)
+  }
+  const recDir = () => recordingsDir || './recordings'
+  const readMeta = (f) => { try { return JSON.parse(fs.readFileSync(path.join(recDir(), f + '.json'), 'utf8')) } catch (e) { return null } }
   const clients = new Set()
   const send = (res, event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
 
@@ -56,9 +66,16 @@ function startWebUI ({ port, host = '127.0.0.1', token, tokenFile = './.auth/web
       }
     }
     try {
-      if (req.method === 'GET' && url.pathname === '/') {
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
-        return res.end(fs.readFileSync(page))
+      if (req.method === 'GET' && PAGES[url.pathname]) return sendFile(res, path.join(WEB, PAGES[url.pathname]))
+      if (req.method === 'GET' && /^\/recordings\/[A-Za-z0-9_.+-]+\.mcpr$/.test(url.pathname)) return sendFile(res, path.join(WEB, 'recording.html'))
+      if (req.method === 'GET' && /^\/static\/[a-z0-9_-]+\.(css|js|svg)$/.test(url.pathname)) return sendFile(res, path.join(WEB, url.pathname))
+      if (req.method === 'GET' && /^\/fonts\/jetbrains-mono-latin-(400|600)-normal\.woff2$/.test(url.pathname)) return sendFile(res, path.join(FONTS, path.basename(url.pathname)), true)
+      if (req.method === 'GET' && url.pathname === '/api/commands') return json(res, 200, commands())
+      if (req.method === 'GET' && url.pathname === '/api/recording') {
+        const name = url.searchParams.get('name') || ''
+        if (!/^[A-Za-z0-9_.+-]+\.mcpr$/.test(name) || !fs.existsSync(path.join(recDir(), name))) return json(res, 404, { error: 'not found' })
+        const st = fs.statSync(path.join(recDir(), name))
+        return json(res, 200, { name, size: st.size, mtime: st.mtimeMs, meta: readMeta(name) })
       }
       if (req.method === 'GET' && url.pathname === '/api/state') return json(res, 200, getState())
       if (req.method === 'GET' && url.pathname === '/api/logs') {
@@ -69,12 +86,14 @@ function startWebUI ({ port, host = '127.0.0.1', token, tokenFile = './.auth/web
         return fs.createReadStream(logger.file).pipe(res)
       }
       if (req.method === 'GET' && url.pathname === '/api/recordings') {
-        const dir = recordingsDir || './recordings'
+        const dir = recDir()
         const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.endsWith('.mcpr')).map(f => {
           const st = fs.statSync(path.join(dir, f))
-          let meta = null
-          try { meta = JSON.parse(fs.readFileSync(path.join(dir, f + '.json'), 'utf8')) } catch (e) { /* no sidecar: older file */ }
-          return { name: f, size: st.size, mtime: st.mtimeMs, meta }
+          const meta = readMeta(f)
+          // the list carries a summary only (no chat), the detail page asks for the rest
+          const m = meta && meta.match
+          const summary = m ? { id: m.id, mode: m.mode, map: m.map, start: m.start, end: m.end, durationMs: m.durationMs, winner: m.result && m.result.winner, rounds: (m.rounds || []).map(r => r.winner), stays: (m.stays || []).length, players: (m.players || []).length, final: !!m.end } : null
+          return { name: f, size: st.size, mtime: st.mtimeMs, match: summary, legacy: !!meta && !m }
         }).sort((a, b) => b.mtime - a.mtime) : []
         return json(res, 200, files)
       }

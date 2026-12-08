@@ -8,6 +8,7 @@
     "forever": "node src/supervisor.js"
   },
   "dependencies": {
+    "@fontsource/jetbrains-mono": "^5.3.1",
     "adm-zip": "^0.6.1",
     "minecraft-protocol": "^1.68.0",
     "mineflayer": "^4.39.0",

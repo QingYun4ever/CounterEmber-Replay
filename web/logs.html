@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Replay Bot · 日志</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<div class="wrap">
+  <section class="glass card">
+    <div class="row mb">
+      <h2 style="margin:0">完整日志</h2><span class="hint" id="file"></span><span class="grow"></span>
+      <label class="switch"><input type="checkbox" id="lv-debug">debug</label>
+      <label class="switch"><input type="checkbox" id="lv-info" checked>info</label>
+      <label class="switch"><input type="checkbox" id="lv-warn" checked>warn</label>
+      <label class="switch"><input type="checkbox" id="lv-error" checked>error</label>
+      <input type="search" id="q" placeholder="过滤，例如 [rec] 或 玩家名">
+      <a class="btn sm" href="/api/logfile" target="_blank">打开日志文件</a>
+    </div>
+    <div class="logs glass" id="out" style="border-radius:12px"></div>
+  </section>
+</div>
+<script src="/static/common.js"></script>
+<script>
+topbar('/logs')
+// keeps the last 5000 entries; only the last 2000 matching ones are in the DOM (native scrolling)
+let all = []; let last = 0
+const DOM_MAX = 2000
+const lv = () => ({ debug: $('lv-debug').checked, info: $('lv-info').checked, warn: $('lv-warn').checked, error: $('lv-error').checked })
+const ok = (e, L, q) => L[e.level] && (!q || e.msg.toLowerCase().includes(q))
+const line = (e) => `<div class="l-${e.level}"><span class="ts" style="color:#a3abbd">${fmtTime(e.t)}</span> ${esc(e.msg)}</div>`
+function redraw () {
+  const L = lv(); const q = $('q').value.trim().toLowerCase()
+  $('out').innerHTML = all.filter(e => ok(e, L, q)).slice(-DOM_MAX).map(line).join('')
+  $('out').scrollTop = $('out').scrollHeight
+}
+function add (e) {
+  if (e.id <= last) return
+  last = e.id; all.push(e); if (all.length > 5000) all.shift()
+  if (!ok(e, lv(), $('q').value.trim().toLowerCase())) return
+  const o = $('out'); const bottom = o.scrollHeight - o.scrollTop - o.clientHeight < 40
+  o.insertAdjacentHTML('beforeend', line(e))
+  if (o.childElementCount > DOM_MAX) o.firstElementChild.remove()
+  if (bottom) o.scrollTop = o.scrollHeight
+}
+for (const id of ['lv-debug', 'lv-info', 'lv-warn', 'lv-error']) $(id).onchange = redraw
+$('q').oninput = redraw
+fetch('/api/logs?limit=5000').then(r => r.json()).then(b => { b.forEach(e => { if (e.id > last) { last = e.id; all.push(e) } }); redraw() })
+  .then(() => live({ onState: (s) => setHtml('file', esc(s.logFile || '')), onLog: add }))
+</script>
+</body>
+</html>

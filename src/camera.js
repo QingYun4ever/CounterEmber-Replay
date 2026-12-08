@@ -17,7 +17,7 @@ class Camera {
   roster () {
     const me = this.bot.username
     const pos = this.bot.entity && this.bot.entity.position
-    return Object.values(this.bot.players).filter(p => p.username !== me).map(p => {
+    return Object.values(this.bot.players).filter(p => p.username !== me && !/^CEBody/.test(p.username)).map(p => { // CEBody* = corpses (fake players)
       const e = p.entity
       const team = this.bot.teamMap && this.bot.teamMap[p.username]
       return {

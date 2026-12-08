@@ -44,4 +44,4 @@ class BossBars {
   snapshot () { return [...this.bars.keys()].map((id) => this.addPacket(id)) }
 }
 
-module.exports = { BossBars }
+module.exports = { BossBars, serializer }

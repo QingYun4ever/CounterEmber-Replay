@@ -2,307 +2,154 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<title>Replay Bot</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<style>
-:root{--bg:#0d0f14;--bg2:#12151c;--panel:#161a22;--panel2:#1b2029;--line:#252b36;--line2:#313947;--fg:#e3e7ee;--dim:#8590a3;--dim2:#5b6577;
---acc:#5aa9ff;--acc2:#3b82e0;--ok:#43c78a;--warn:#e8b94c;--err:#f07178;--ct:#5aa9ff;--t:#f0a35a;--r:10px}
-*{box-sizing:border-box}
-html{color-scheme:dark}
-body{margin:0;background:radial-gradient(1200px 500px at 70% -10%,#16213a 0,transparent 60%),var(--bg);color:var(--fg);font:13px/1.5 Inter,system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
-header{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;padding:10px 20px;background:rgba(13,15,20,.82);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
-header h1{font-size:15px;margin:0 8px 0 0;font-weight:650;letter-spacing:.2px;display:flex;align-items:center;gap:8px}
-header h1:before{content:"";width:9px;height:9px;border-radius:50%;background:var(--dim2);box-shadow:0 0 0 3px #ffffff0d}
-body.online header h1:before{background:var(--ok);box-shadow:0 0 0 3px #43c78a26,0 0 10px #43c78a88}
-.pill{display:inline-flex;align-items:center;gap:6px;padding:3px 11px;border-radius:99px;background:var(--panel2);border:1px solid var(--line);color:var(--dim);white-space:nowrap}
-.pill.on{color:var(--ok);border-color:#43c78a40;background:#43c78a12}
-.pill.rec{color:#fff;background:#b3363b;border-color:#e0575d;animation:pulse 2s ease-in-out infinite}
-.pill.bad{color:var(--err);border-color:#f0717840}
-.pill.match{color:var(--acc);border-color:#5aa9ff40;background:#5aa9ff12}
-@keyframes pulse{50%{box-shadow:0 0 0 4px #e0575d33}}
-.grow{flex:1}
-main{display:grid;grid-template-columns:minmax(420px,1.15fr) minmax(380px,1fr);gap:14px;padding:16px 20px 28px;max-width:1500px;margin:0 auto}
-@media(max-width:960px){main{grid-template-columns:1fr;padding:12px}}
-section{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;min-width:0;box-shadow:0 8px 24px #0006}
-section h2{margin:0 0 12px;font-size:13px;font-weight:650;display:flex;align-items:center;gap:10px;color:#f1f4f9}
-section h2 .sp{flex:1}
-.wide{grid-column:1/-1}
-button{background:var(--panel2);color:var(--fg);border:1px solid var(--line2);border-radius:7px;padding:4px 12px;cursor:pointer;font:inherit;transition:.12s}
-button:hover{border-color:var(--acc);background:#1f2633}
-button:active{transform:translateY(1px)}
-button.pri{background:linear-gradient(180deg,#3a8cf0,#2c6fd0);border-color:#4b9bff;color:#fff}
-button.pri:hover{filter:brightness(1.1)}
-button.danger{background:#5a2328;border-color:#8b3a41}
-button.sm{padding:1px 9px;font-size:12px}
-button:disabled{opacity:.4;cursor:default}
-input[type=text],input[type=number]{background:var(--bg2);color:var(--fg);border:1px solid var(--line2);border-radius:7px;padding:4px 9px;font:inherit;outline:none}
-input[type=text]:focus,input[type=number]:focus{border-color:var(--acc);box-shadow:0 0 0 3px #5aa9ff22}
-input[type=number]{width:68px}
-input[type=checkbox]{accent-color:var(--acc2);width:14px;height:14px}
-label{color:var(--dim);display:inline-flex;align-items:center;gap:6px;white-space:nowrap;cursor:pointer}
-label:hover{color:var(--fg)}
-.bar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-bottom:10px}
-table{width:100%;border-collapse:collapse}
-th{color:var(--dim2);font-weight:500;font-size:11.5px;text-transform:uppercase;letter-spacing:.5px;text-align:left;border-bottom:1px solid var(--line);padding:4px 8px}
-td{padding:6px 8px;border-bottom:1px solid #1d222b;vertical-align:middle}
-tbody tr:hover td{background:#ffffff06}
-tr.cur td{background:#5aa9ff14}
-tr.cur td:first-child{box-shadow:inset 3px 0 var(--acc)}
-tr.skip td{color:var(--dim2)}
-.mono{font-family:ui-monospace,"JetBrains Mono",Menlo,Consolas,monospace;font-size:12px}
-.empty{color:var(--dim);padding:14px 4px;text-align:center}
-.tag{display:inline-block;padding:0 8px;border-radius:5px;font-size:11.5px;line-height:19px;background:#ffffff10;color:var(--dim)}
-.tag.bomb{background:#f0a35a1f;color:var(--t)}
-.tag.skip{background:#ffffff0a;color:var(--dim2)}
-.tag.live{background:#43c78a1f;color:var(--ok)}
-.tag.prep{background:#e8b94c1f;color:var(--warn)}
-.score b{font-weight:650}.score .c{color:var(--ct)}.score .t{color:var(--t)}.score .x{color:var(--dim2)}
-#log{height:380px;overflow:auto;background:#0a0c10;border:1px solid var(--line);border-radius:8px;padding:6px 8px;white-space:pre-wrap;word-break:break-all;font:12px/1.55 ui-monospace,Menlo,Consolas,monospace}
-#log div{padding:0 0 0 2px;border-radius:3px}
-#log div:hover{background:#ffffff08}
-.l-debug{color:#586073}.l-info{color:#cfd5e0}.l-warn{color:var(--warn)}.l-error{color:var(--err)}
-.ts{color:#4d5668}
-.scroll{max-height:360px;overflow:auto}
-.scroll::-webkit-scrollbar,#log::-webkit-scrollbar{width:9px;height:9px}
-.scroll::-webkit-scrollbar-thumb,#log::-webkit-scrollbar-thumb{background:#2a3140;border-radius:9px}
-.cmd{display:flex;gap:8px;margin-top:10px}.cmd input{flex:1;font-family:ui-monospace,Menlo,Consolas,monospace}
-.hint{color:var(--dim2);font-size:12px;font-weight:400}
-.hint a{color:var(--acc);text-decoration:none}
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin-bottom:12px}
-.stat{background:var(--bg2);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
-.stat .k{color:var(--dim2);font-size:11px;text-transform:uppercase;letter-spacing:.5px}
-.stat .v{font-size:16px;font-weight:600;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.team-ct{color:var(--ct)}.team-t{color:var(--t)}
-.btn{display:inline-block;text-decoration:none;background:var(--panel2);color:var(--fg);border:1px solid var(--line2);border-radius:7px;padding:4px 12px;transition:.12s}
-.btn:hover{border-color:var(--acc)}.btn.pri{background:linear-gradient(180deg,#3a8cf0,#2c6fd0);border-color:#4b9bff;color:#fff}.btn.sm{padding:1px 9px;font-size:12px}
-.rec{border:1px solid var(--line);border-radius:9px;background:var(--bg2);padding:10px 12px;margin-bottom:10px}
-.rec-h{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-bottom:6px}
-.rec-h .name{font-weight:600}
-.mt{border-top:1px solid #1d222b;padding:8px 0 2px}
-.mt-h{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
-.chips{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0}
-.chip{padding:0 8px;border-radius:99px;background:#ffffff0d;font-size:12px;line-height:20px}
-.chip.team-ct{background:#5aa9ff1f}.chip.team-t{background:#f0a35a1f}
-details{margin:4px 0}summary{cursor:pointer;color:var(--dim)}summary:hover{color:var(--fg)}
-details pre{margin:6px 0;padding:8px 10px;background:#0a0c10;border:1px solid var(--line);border-radius:7px;max-height:260px;overflow:auto;white-space:pre-wrap;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;color:#cfd5e0}
-</style>
+<title>Replay Bot · 概览</title>
+<link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
-<header>
-  <h1>Replay Bot</h1>
-  <span class="pill" id="p-conn">…</span>
-  <span class="pill" id="p-loc">位置 -</span>
-  <span class="pill" id="p-gm">gm -</span>
-  <span class="pill" id="p-rec">not recording</span>
-  <span class="pill mono" id="p-pos">-</span>
-  <span class="grow"></span>
-  <button id="b-hub" title="/ce hub：离开当前对局回大厅">回大厅</button>
-  <button id="b-recstart" class="pri" title="keep the file being recorded">保留当前录制</button>
-  <button id="b-recstop" class="danger">停止并保存</button>
-</header>
-<main>
-  <div class="stats wide" id="stats"></div>
-  <section>
-    <h2>对局 <span class="sp"></span>
-      <button id="b-refresh" class="pri">刷新 /ce game list</button></h2>
-    <div class="bar">
-      <label><input type="checkbox" id="c-poll"> 轮询</label>
-      <label>间隔 <input type="number" id="n-poll" min="3" value="15"> 秒</label>
-      <label><input type="checkbox" id="c-auto"> 空闲时自动加入</label>
-      <span class="hint" id="t-modes"></span>
-      <span class="hint" id="t-last"></span>
+<div class="wrap dash">
+  <div class="col">
+    <div class="stats">
+      <div class="glass stat"><div class="k">位置</div><div class="v" id="s-loc">—</div><div class="s" id="s-loc2"></div></div>
+      <div class="glass stat"><div class="k">录像</div><div class="v" id="s-rec">—</div><div class="s" id="s-rec2"></div></div>
+      <div class="glass stat"><div class="k">对局</div><div class="v" id="s-m">—</div><div class="s" id="s-m2"></div></div>
+      <div class="glass stat"><div class="k">在线</div><div class="v" id="s-up">—</div><div class="s" id="s-up2"></div></div>
     </div>
-    <div class="scroll"><table><thead><tr><th>#</th><th>模式</th><th>状态</th><th>地图</th><th>比分人数</th><th>旁观</th><th>id</th><th></th></tr></thead><tbody id="matches"></tbody></table></div>
-    <div class="empty" id="m-empty" hidden>没有进行中的对局</div>
-  </section>
-  <section>
-    <h2>摄像机 <span class="sp"></span><span class="hint" id="t-cam"></span></h2>
-    <div class="bar">
-      <button id="b-tour" class="pri">开始巡游</button>
-      <label>停留 <input type="number" id="n-dwell" min="200" step="100" value="1200"> ms</label>
-      <label><input type="checkbox" id="c-autotour"> 加入对局后自动巡游</label>
-    </div>
-    <div class="bar">
-      <label><input type="checkbox" id="c-idle"> 大厅里随机走动、看玩家</label>
-      <label><input type="checkbox" id="c-scare"> 吓人（走近盯着看）</label>
-      <span class="hint" id="t-idle"></span>
-    </div>
-    <div class="scroll"><table><thead><tr><th>玩家</th><th>队伍</th><th>gm</th><th>可见</th><th>距离</th><th></th></tr></thead><tbody id="roster"></tbody></table></div>
-    <div class="empty" id="r-empty" hidden>tab 里没有其他玩家</div>
-  </section>
-  <section class="wide">
-    <h2>日志 <span class="sp"></span><span class="hint" id="t-logfile"></span> <a href="/api/logfile" target="_blank" style="color:var(--acc)">完整日志文件</a></h2>
-    <div class="bar">
-      <label><input type="checkbox" id="lv-debug"> debug</label>
-      <label><input type="checkbox" id="lv-info" checked> info</label>
-      <label><input type="checkbox" id="lv-warn" checked> warn</label>
-      <label><input type="checkbox" id="lv-error" checked> error</label>
-      <input type="text" id="f-text" placeholder="过滤文字 / [tag]" size="24">
-      <label><input type="checkbox" id="c-scroll" checked> 自动滚动</label>
-      <button id="b-clear">清屏</button>
-    </div>
-    <div id="log"></div>
-    <form class="cmd" id="cmdform"><input type="text" id="cmd" placeholder="命令，如 say /server ce-1 · rec start match · tp 玩家名 · tour stop" autocomplete="off"><button class="pri">发送</button></form>
-  </section>
-  <section class="wide">
-    <h2>录像文件 <span class="sp"></span><button id="b-recs">刷新</button></h2>
-    <div id="recs"></div>
-  </section>
-</main>
+
+    <section class="glass card">
+      <h2>正在跟随的对局 <span class="sub" id="n-sub"></span><span class="grow"></span>
+        <button class="sm" id="b-hub">回大厅</button><button class="sm danger" id="b-stop">保存并结束录像</button></h2>
+      <div id="now"></div>
+    </section>
+
+    <section class="glass card">
+      <h2>对局列表 <span class="sub" id="m-last"></span><span class="grow"></span><button class="sm pri" id="b-refresh">刷新</button></h2>
+      <div class="row mb">
+        <label class="switch"><input type="checkbox" id="c-poll">轮询</label>
+        <label class="hint">间隔 <input type="number" id="n-poll" min="3"> 秒</label>
+        <label class="switch"><input type="checkbox" id="c-auto">空闲时自动加入</label>
+        <span class="hint" id="m-modes"></span>
+      </div>
+      <div class="scroll"><table><thead><tr><th>模式</th><th>地图</th><th>阶段</th><th>CT : T</th><th>旁观</th><th>id</th><th></th></tr></thead><tbody id="matches"></tbody></table></div>
+      <div class="empty" id="m-empty" hidden>没有进行中的对局</div>
+    </section>
+
+    <section class="glass card">
+      <h2>镜头 <span class="sub" id="cam-sub"></span></h2>
+      <div class="row mb">
+        <button class="pri sm" id="b-tour">开始巡游</button>
+        <label class="hint">每人停留 <input type="number" id="n-dwell" min="200" step="100"> ms</label>
+        <label class="switch"><input type="checkbox" id="c-autotour">进对局后自动巡游</label>
+      </div>
+      <div class="row mb">
+        <label class="switch"><input type="checkbox" id="c-idle">大厅里随机走动、看人</label>
+        <label class="switch"><input type="checkbox" id="c-scare">吓人</label>
+        <span class="hint" id="idle-sub"></span>
+      </div>
+      <div class="scroll"><table><thead><tr><th>玩家</th><th>队伍</th><th>可见</th><th>距离</th><th></th></tr></thead><tbody id="roster"></tbody></table></div>
+      <div class="empty" id="r-empty" hidden>没有其他玩家</div>
+    </section>
+  </div>
+
+  <div class="side">
+    <section class="glass console" id="console" style="position:relative">
+      <div class="head"><h2>控制台</h2><span class="hint">聊天 · 回合 · 事件 · 命令</span><span class="grow"></span>
+        <label class="switch"><input type="checkbox" id="cs-sys">系统消息</label><button class="sm" id="cs-clear">清屏</button></div>
+      <div class="out" id="cs-out"></div>
+      <button class="pri sm newpill" id="cs-new">↓ 有新消息</button>
+      <div class="foot">
+        <div class="quick" id="cs-quick"></div>
+        <div class="prompt"><span>›</span><input id="cs-in" autocomplete="off" spellcheck="false" placeholder="命令 · Tab 补全 · ↑↓ 历史 · /开头发给服务器"></div>
+        <div class="suggest" id="cs-sug"></div>
+      </div>
+    </section>
+  </div>
+</div>
+<script src="/static/common.js"></script>
+<script src="/static/console.js"></script>
 <script>
-const $ = (id) => document.getElementById(id)
-const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
-const setHtml = (id, h) => { const el = $(id); if (el._h !== h) { el._h = h; el.innerHTML = h } } // skip no-op redraws so clicks are not lost
-async function cmd (line) {
-  const r = await fetch('/api/cmd', { method: 'POST', headers: { 'content-type': 'application/json', 'x-ui': '1' }, body: JSON.stringify({ line }) })
-  const j = await r.json()
-  if (j.ok === false || j.error) addLog({ id: 0, t: Date.now(), level: 'error', msg: '[ui] ' + (j.error || 'failed') })
-  return j
-}
-const fmtDur = (ms) => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 3600) ? Math.floor(s / 3600) + ':' : ''}${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` }
-const TZ = 'Asia/Shanghai'
-const dtf = new Intl.DateTimeFormat('zh-CN', { timeZone: TZ, hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
-const fmtTime = (ms) => { const o = {}; dtf.formatToParts(new Date(ms)).forEach(p => { o[p.type] = p.value }); return `${o.year}-${o.month}-${o.day} ${o.hour === '24' ? '00' : o.hour}:${o.minute}:${o.second}` }
-const fmtClock = (ms) => fmtTime(ms).slice(11)
-const fmtSize = (b) => b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.round(b / 1024) + ' KB'
+topbar('/')
 let S = null
-let editing = null
+const con = new Console({ me: () => (S && S.username) || '' })
+const PH = { Battle: ['ok', '对战'], Preparing: ['warn', '准备'], Ended: ['', '回合结束'] }
 
 function render (s) {
   S = s
-  const conn = s.bot.state === 'play'
-  $('p-conn').textContent = conn ? `${s.username} @ ${s.host}` : `${s.bot.state}…`
-  $('p-conn').className = 'pill ' + (conn ? 'on' : '')
-  const cur = s.matches.list.find(x => x.id === s.matches.current)
-  const LOC = { connecting: '连接中', lobby: '大厅', match: '对局中' + (cur ? ' · ' + cur.map : ''), spectating: '旁观中(非自动加入)' }
-  $('p-loc').textContent = LOC[s.matches.location] || s.matches.location
-  $('p-loc').className = 'pill ' + (s.matches.location === 'match' ? 'match' : '')
-  $('p-gm').textContent = 'gm ' + (s.bot.gm || '-') + (s.bot.dim ? ' · ' + String(s.bot.dim).replace('minecraft:', '') : '')
-  const r = s.rec
-  $('p-rec').textContent = r.recording ? `● ${fmtDur(r.durationMs)} · ${r.packets.toLocaleString()} pkts · ${r.kept ? '会保留' : '临时(未标记保留)'}` : 'not recording'
-  $('p-rec').className = 'pill ' + (r.recording ? 'rec' : '')
-  $('p-rec').title = r.file || ''
-  $('p-pos').textContent = s.bot.pos ? s.bot.pos.join(' ') : '-'
-  $('t-logfile').textContent = s.logFile
+  const m = s.matches; const r = s.rec; const ml = s.matchlog
+  setHtml('s-loc', esc(LOC[m.location] || m.location))
+  setHtml('s-loc2', esc((s.bot.dim || '').replace('minecraft:', '') + (s.bot.gm ? ' · ' + s.bot.gm : '')))
+  setHtml('s-rec', r.recording ? (r.paused ? '暂停' : '录制中') : '未录制')
+  setHtml('s-rec2', r.recording ? `${fmtDur(r.durationMs)} · ${(r.packets / 1000).toFixed(0)}k 包${r.kept ? '' : ' · 待确认'}` : '进对局后自动开始')
+  const wanted = m.list.filter(x => x.wanted)
+  setHtml('s-m', `${wanted.length} <span class="hint">/ ${m.list.length}</span>`)
+  setHtml('s-m2', '可观战 / 全部')
+  setHtml('s-up', fmtDur(s.uptimeMs))
+  setHtml('s-up2', `${s.bot.players} 人在 tab`)
 
-  const m = s.matches
+  // current match
+  const f = m.list.find(x => x.id === m.following)
+  setHtml('n-sub', m.following ? `<span class="mono">${m.following.slice(0, 8)}</span>` : '')
+  if (!m.following) setHtml('now', `<div class="empty">现在没有在录的对局。${m.auto ? '有可观战的爆破对局时会自动加入。' : '自动加入已关闭。'}</div>`)
+  else {
+    const sc = ml ? ml.score : { CT: 0, T: 0 }
+    const lr = ml && ml.lastRound
+    setHtml('now', `<div class="now">
+      <div><div class="hint">${esc(f ? f.mode : '')}</div><div style="font-size:20px;font-weight:650;text-transform:capitalize">${esc((ml && ml.map) || (f && f.map) || '')}</div>
+        ${f ? `<span class="tag ${(PH[f.name] || [''])[0]}">${esc((PH[f.name] || [0, f.name])[1])}</span>` : '<span class="tag">不在列表中</span>'}</div>
+      <div class="score"><span class="ct">${sc.CT}<small> CT</small></span><span class="x">:</span><span class="t">${sc.T}<small> T</small></span></div>
+      <div class="hint">${ml ? `已录 ${ml.rounds} 个回合 · ${ml.players} 名玩家${ml.stays > 1 ? ` · 被送回大厅 ${ml.stays - 1} 次（已剪掉）` : ''}` : ''}<br>
+        ${lr ? `上一回合：${esc(lr.winner)} 获胜（${esc(lr.reason)}）` : ''}<br>
+        ${r.file ? `<span class="mono">${esc(r.file)}</span>` : ''}</div></div>`)
+  }
+
+  // match list
   if (document.activeElement !== $('n-poll')) $('n-poll').value = m.pollMs / 1000
-  if (document.activeElement !== $('c-poll')) $('c-poll').checked = m.polling
-  $('c-auto').checked = m.auto
-  $('c-autotour').checked = m.autoTour
-  $('t-last').textContent = m.lastRefresh ? `上次刷新 ${Math.round((s.now - m.lastRefresh) / 1000)}s 前` : '尚未刷新'
+  $('c-poll').checked = m.polling; $('c-auto').checked = m.auto; $('c-autotour').checked = m.autoTour
+  setHtml('m-last', m.lastRefresh ? `${Math.round((s.now - m.lastRefresh) / 1000)} 秒前` : '')
+  setHtml('m-modes', '自动加入: ' + esc((m.modes || []).join(', ')))
   $('m-empty').hidden = m.list.length > 0
-  $('t-modes').textContent = '自动加入模式: ' + (m.modes || []).join(', ')
-  const PH = { Battle: ['live', '进行中'], Preparing: ['prep', '准备中'] }
-  setHtml('matches', m.list.map((x, i) => {
+  setHtml('matches', m.list.map(x => {
     const ph = PH[x.name] || ['', x.name]
-    const mode = x.mode === 'bomb_defusal' ? '<span class="tag bomb">爆破</span>' : `<span class="tag ${x.wanted ? '' : 'skip'}">${esc(x.mode)}${x.wanted ? '' : ' · 跳过'}</span>`
-    return `<tr class="${m.current === x.id ? 'cur' : ''} ${x.wanted ? '' : 'skip'}"><td>${i}</td><td>${mode}</td><td><span class="tag ${ph[0]}">${esc(ph[1])}</span></td><td>${esc(x.map)}</td><td class="score"><span class="c">${x.ct}</span><span class="x"> : </span><span class="t">${x.t}</span></td><td>${x.spec}</td><td class="mono" title="${x.id}">${x.id.slice(0, 8)}</td><td>${m.current === x.id ? '<span class="tag live">● 观战中</span>' : `<button class="sm" data-join="${x.id}">加入</button>`}</td></tr>`
+    const cur = m.current === x.id
+    return `<tr class="${cur ? 'cur' : ''} ${x.wanted ? '' : 'off'}">
+      <td>${x.mode === 'bomb_defusal' ? '<span class="tag t">爆破</span>' : `<span class="tag">${esc(x.mode)}</span>`}</td>
+      <td style="text-transform:capitalize">${esc(x.map)}</td><td><span class="tag ${ph[0]}">${esc(ph[1])}</span></td>
+      <td><b class="c-ct">${x.ct}</b> : <b class="c-t">${x.t}</b></td><td>${x.spec}</td><td class="mono" title="${x.id}">${x.id.slice(0, 8)}</td>
+      <td style="text-align:right">${cur ? '<span class="tag acc">观战中</span>' : `<button class="sm" data-join="${x.id}">加入</button>`}</td></tr>`
   }).join(''))
-  document.body.classList.toggle('online', conn)
-  const nWanted = m.list.filter(x => x.wanted).length
-  setHtml('stats', [
-    ['位置', $('p-loc').textContent], ['对局', `${m.list.length} 场 · 可观战 ${nWanted}`],
-    ['在线', fmtDur(s.uptimeMs)], ['旁观目标', m.current ? m.current.slice(0, 8) : '—'],
-    ['录像', r.recording ? `${fmtDur(r.durationMs)} · ${r.kept ? '保留' : '临时'}` : '未录制'], ['玩家', s.bot.players ?? '—']
-  ].map(([k, v]) => `<div class="stat"><div class="k">${k}</div><div class="v">${esc(v)}</div></div>`).join(''))
 
-  $('c-idle').checked = s.idle.enabled; $('c-scare').checked = s.idle.scare
-  $('t-idle').textContent = '状态: ' + s.idle.mode
+  // camera
   const c = s.camera
   if (document.activeElement !== $('n-dwell')) $('n-dwell').value = c.dwellMs
   $('b-tour').textContent = c.tour.running ? '停止巡游' : '开始巡游'
-  $('b-tour').className = c.tour.running ? 'danger' : 'pri'
-  $('t-cam').textContent = `tp ${c.stats.tp} · 成功 ${c.stats.ok} · 失败 ${c.stats.fail}` + (c.tour.target ? ` · 现在: ${c.tour.target}` : '')
+  $('b-tour').className = 'sm ' + (c.tour.running ? 'danger' : 'pri')
+  setHtml('cam-sub', `传送 ${c.stats.tp} 次 · 失败 ${c.stats.fail}${c.tour.target ? ' · 正在看 ' + esc(c.tour.target) : ''}`)
+  $('c-idle').checked = s.idle.enabled; $('c-scare').checked = s.idle.scare
+  setHtml('idle-sub', m.location === 'lobby' ? '状态: ' + esc(s.idle.mode) : '')
   $('r-empty').hidden = c.roster.length > 0
-  const roster = c.roster.slice().sort((a, b) => (a.team || '').localeCompare(b.team || '') || a.name.localeCompare(b.name))
-  setHtml('roster', roster.map(p => `<tr class="${p.unreachable ? 'dim' : ''}"><td>${esc(p.name)}${c.tour.target === p.name ? ' ◀' : ''}</td><td class="${/ct/i.test(p.team || '') ? 'team-ct' : /(^|_)t($|_)/i.test(p.team || '') ? 'team-t' : ''}">${esc(p.team || '')}</td><td>${p.gm}</td><td>${p.visible ? '是' : ''}</td><td>${p.dist ?? ''}</td><td>${p.unreachable ? '<span class="hint">不可达 </span>' : ''}<button class="sm" data-tp="${esc(p.name)}">tp</button></td></tr>`).join(''))
+  const ro = c.roster.slice().sort((a, b) => (a.team || '').localeCompare(b.team || '') || a.name.localeCompare(b.name))
+  setHtml('roster', ro.map(p => `<tr class="${p.unreachable ? 'off' : ''}"><td>${esc(p.name)}${c.tour.target === p.name ? ' <span class="tag acc">镜头</span>' : ''}</td>
+    <td class="hint">${esc(p.team || '')}</td><td>${p.visible ? '是' : ''}</td><td>${p.dist ?? ''}</td>
+    <td style="text-align:right"><button class="sm" data-tp="${esc(p.name)}">传送</button></td></tr>`).join(''))
 }
 
 document.addEventListener('click', (e) => {
-  const t = e.target
+  const t = e.target.closest('button'); if (!t) return
   if (t.dataset.join) cmd('join ' + t.dataset.join)
   if (t.dataset.tp) cmd('tp ' + t.dataset.tp)
 })
-$('b-hub').onclick = () => { if (confirm('发送 /ce hub 回大厅？')) cmd('hub') }
 $('b-refresh').onclick = () => cmd('matches refresh')
 $('c-poll').onchange = (e) => cmd(e.target.checked ? `poll on ${$('n-poll').value}` : 'poll off')
 $('n-poll').onchange = () => { if ($('c-poll').checked) cmd(`poll on ${$('n-poll').value}`) }
 $('c-auto').onchange = (e) => cmd('auto ' + (e.target.checked ? 'on' : 'off'))
+$('c-autotour').onchange = (e) => cmd('autotour ' + (e.target.checked ? 'on' : 'off'))
 $('c-idle').onchange = (e) => cmd('idle ' + (e.target.checked ? 'on' : 'off'))
 $('c-scare').onchange = (e) => cmd('scare ' + (e.target.checked ? 'on' : 'off'))
-$('c-autotour').onchange = (e) => cmd('autotour ' + (e.target.checked ? 'on' : 'off'))
 $('b-tour').onclick = () => cmd(S && S.camera.tour.running ? 'tour stop' : `tour ${$('n-dwell').value}`)
-$('n-dwell').onchange = () => { if (S && S.camera.tour.running) cmd(`tour ${$('n-dwell').value}`) }
-$('b-recstart').onclick = () => cmd('rec start match')
-$('b-recstop').onclick = () => { if (confirm('停止并保存当前录像？之后再开始会是「中途开始」的文件，缺少部分状态。')) cmd('rec stop').then(loadRecs) }
-$('cmdform').onsubmit = (e) => { e.preventDefault(); const v = $('cmd').value.trim(); if (v) { cmd(v); $('cmd').value = '' } }
+$('b-hub').onclick = () => { if (confirm('发送 /ce hub 回大厅？')) cmd('hub') }
+$('b-stop').onclick = () => { if (confirm('保存并结束当前录像？')) cmd('rec stop') }
 
-// ---- logs ----
-let lastId = 0; let all = []
-const MAX = 3000
-const shown = () => ({ debug: $('lv-debug').checked, info: $('lv-info').checked, warn: $('lv-warn').checked, error: $('lv-error').checked })
-function lineHtml (e) {
-  return `<div class="l-${e.level}"><span class="ts">${fmtClock(e.t)}</span> ${esc(e.msg)}</div>`
-}
-function visible (e) { const f = $('f-text').value.trim().toLowerCase(); return shown()[e.level] && (!f || e.msg.toLowerCase().includes(f)) }
-function redraw () { $('log').innerHTML = all.filter(visible).map(lineHtml).join(''); stick() }
-function stick () { if ($('c-scroll').checked) $('log').scrollTop = $('log').scrollHeight }
-function addLog (e) {
-  if (e.id && e.id <= lastId) return
-  if (e.id) lastId = e.id
-  all.push(e); if (all.length > MAX) all.shift()
-  if (visible(e)) { $('log').insertAdjacentHTML('beforeend', lineHtml(e)); if ($('log').childElementCount > MAX) $('log').firstChild.remove(); stick() }
-}
-for (const id of ['lv-debug', 'lv-info', 'lv-warn', 'lv-error']) $(id).onchange = redraw
-$('f-text').oninput = redraw
-$('b-clear').onclick = () => { all = []; $('log').innerHTML = '' }
-
-// ---- recordings ----
-const TEAM = (t) => /ct/i.test(t || '') ? 'team-ct' : /(^|_)t($|_)/i.test(t || '') ? 'team-t' : ''
-const MODE = (m) => m === 'bomb_defusal' ? '<span class="tag bomb">爆破</span>' : `<span class="tag skip">${esc(m || '?')}</span>`
-function matchHtml (x) {
-  const dur = x.durationMs != null ? fmtDur(x.durationMs) : '进行中'
-  const players = x.players || []
-  const chips = players.map(p => `<span class="chip ${TEAM(p.team)}" title="${esc((p.team || '') + ' · ' + p.firstSeen + ' → ' + p.lastSeen)}">${esc(p.name)}</span>`).join('')
-  const rating = (x.rating && x.rating.length ? x.rating : x.summary) || []
-  return `<div class="mt">
-    <div class="mt-h">${MODE(x.mode)} <b>${esc(x.map || '')}</b>
-      <span class="hint">开始 ${esc(x.joinedAtText || '')} · 结束 ${esc(x.leftAtText || '—')} · 时长 ${dur}${x.offsetMs != null ? ' · 录像内 ' + fmtDur(x.offsetMs) + (x.leftOffsetMs != null ? ' – ' + fmtDur(x.leftOffsetMs) : '') : ''}</span>
-      <span class="tag">${players.length} 名玩家${x.peakPlayers ? '（峰值 ' + x.peakPlayers + '）' : ''}</span>
-      ${x.result ? `<span class="tag">${esc(x.result)}</span>` : ''}</div>
-    ${chips ? `<div class="chips">${chips}</div>` : ''}
-    ${rating.length ? `<details><summary>${x.rating && x.rating.length ? '结算 / Rating（' + x.rating.length + ' 行）' : '结束前后聊天（' + rating.length + ' 行）'}</summary><pre>${esc(rating.join('\n'))}</pre></details>` : ''}
-    ${(x.chat || []).length ? `<details><summary>对局聊天记录（${x.chat.length}）</summary><pre>${esc(x.chat.map(c => c.time.slice(11) + '  ' + c.text).join('\n'))}</pre></details>` : ''}
-  </div>`
-}
-async function loadRecs () {
-  const fs = await (await fetch('/api/recordings')).json()
-  const h = fs.length ? fs.map(f => {
-    const ms = (f.meta && f.meta.matches) || []
-    const n = encodeURIComponent(f.name)
-    return `<div class="rec"><div class="rec-h"><span class="mono name">${esc(f.name)}</span>
-      <span class="hint">${fmtSize(f.size)} · ${fmtTime(f.mtime)}</span><span class="grow"></span>
-      ${f.meta ? `<a class="btn sm" href="/api/rec/${n}.json" download>详情 JSON</a>` : ''}
-      <a class="btn sm pri" href="/api/rec/${n}" download>下载 .mcpr</a></div>
-      ${ms.length ? ms.map(matchHtml).join('') : '<div class="hint">没有对局详情（旧文件，或这份录像里没有对局）</div>'}</div>`
-  }).join('') : '<div class="empty">还没有录像</div>'
-  setHtml('recs', h)
-}
-$('b-recs').onclick = loadRecs
-
-// ---- boot ----
-async function boot () {
-  const backlog = await (await fetch('/api/logs?limit=800')).json()
-  backlog.forEach(addLog)
-  loadRecs()
-  const es = new EventSource('/api/events')
-  es.addEventListener('state', (e) => render(JSON.parse(e.data)))
-  es.addEventListener('log', (e) => addLog(JSON.parse(e.data)))
-  es.onerror = () => { $('p-conn').textContent = '与程序断开，重连中…'; $('p-conn').className = 'pill bad' }
-  setInterval(loadRecs, 30000)
-}
-boot()
+fetch('/api/logs?limit=1500').then(r => r.json()).then(b => { b.forEach(e => con.add(e)); con.redraw() }).then(() => live({ onState: render, onLog: (e) => con.add(e) }))
 </script>
 </body>
 </html>

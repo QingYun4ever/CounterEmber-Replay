@@ -33,7 +33,7 @@ try {
 // Attach immediately (sync) so no configuration packet is missed.
 const rec = new Recorder(bot._client, {
   dir: cfg.recordingsDir, serverName: cfg.serverName, version: cfg.version,
-  protocol: require('minecraft-data')(cfg.version).version.version, autoRecord: true, keepChunks: cfg.keepChunks !== false
+  protocol: require('minecraft-data')(cfg.version).version.version, autoRecord: cfg.recordLobby === true, keepChunks: cfg.keepChunks !== false
 })
 const camera = new Camera(bot)
 const mcfg = cfg.matches || {}
@@ -86,36 +86,44 @@ bot.on('game', syncPhysics); bot.on('spawn', syncPhysics)
 bot.once('login', () => { if (cfg.autoFlow === true && cfg.flow && cfg.flow.length) flow.run(cfg.flow).catch(e => console.warn('[flow] ' + e.message)) })
 bot.on('login', () => { if (mcfg.autoPoll !== false) matches.pollSoon(mcfg.pollDelayMs || 20000) })
 matches.on('joined', (id) => {
-  matchlog.start(id)
-  rec.label = ((matches.list.find(x => x.id === id) || {}).map || 'match') + '_' + id.slice(0, 8) // names the file that starts at the coming respawn
+  const m = matches.list.find(x => x.id === id) || {}
+  matchlog.join(id)
+  rec.followMatch(id, `${m.map || 'match'}_${id.slice(0, 8)}`) // the file starts at the respawn into the match world
   camera.resetCooldowns()
-  // keep the recording only once we really are spectating (a join can fail or the match can end within seconds)
+  // keep the recording only once we really are spectating (a join can fail, or we can be sent back within seconds)
   setTimeout(() => {
-    if (matches.current !== id || matches.location !== 'match') { matchlog.discard(); return }
-    const m = matches.list.find(x => x.id === id) || {}
-    try { console.log('[rec] ' + rec.begin(m.map || 'match')) } catch (e) { console.warn('[rec] ' + e.message) }
-    rec.mark(`join ${m.map || ''} ${m.mode || ''} ${id.slice(0, 8)}`.trim())
+    if (matches.current !== id || matches.location !== 'match') return
+    if (!rec.keep && rec.matchId === id) console.log(`[rec] recording match ${id.slice(0, 8)} -> ${rec.info().file}`)
+    rec.confirm()
     matchlog.bind()
   }, 7000)
   if (autoTour) setTimeout(() => { if (matches.current === id && matches.location === 'match' && !camera.tourInfo.running) camera.tour({ dwellMs: tourDwell, teamPrefix: mcfg.tourTeamPrefix ?? 'ember_' }) }, 8000)
 })
 matches.on('left', (why) => {
   camera.stopTour()
-  const blamed = why.startsWith('back in lobby') ? camera.blameLastTp() : null
-  if (blamed) console.log(`[camera] thrown out right after teleporting to ${blamed}; not teleporting to them for 10 min`)
   console.log('[net] before leaving: ' + ring.slice(-25).join(' | '))
-  matchlog.discard(); matchlog.end(why)
-  if (rec.recording) rec.mark('left: ' + why)
-  // A recording that spans many matches gets big and cannot be opened until it is sealed: after a match, once the file is
-  // older than rotateAfterMs, save it and reconnect (supervisor) to start a clean one.
-  const limit = mcfg.rotateAfterMs ?? 45 * 60000
-  if (limit > 0 && rec.recording && rec.keep && rec.info().durationMs > limit && why !== 'server switch') {
-    console.log('[rec] rotating: saving the recording and reconnecting for a clean one')
-    setTimeout(async () => { matchlog.flush(); await rec.stop(); bot.quit() }, 33000)
-  }
+  matchlog.leave(why)
+  if (rec.recording && rec.matchId) rec.mark('left: ' + why)
 })
+// the whole game is over (or abandoned): one file per game
+matches.on('ended', async (id, why) => {
+  matchlog.finish(why)
+  const f = await rec.endMatch()
+  if (f) console.log(`[rec] match ${id.slice(0, 8)} saved: ${f}`)
+})
+// sent to the lobby and never let back in: give up on the match after a while
+setInterval(() => {
+  const i = rec.info()
+  if (i.paused && rec.paused && Date.now() - rec.paused.at > (mcfg.maxLobbyGapMs || 10 * 60000)) { console.log('[rec] out of the match for too long'); matches._ended('could not get back in') }
+}, 15000).unref()
 bot.on('spawn', () => console.log('[bot] spawn at', bot.entity.position, 'gm', bot.game.gameMode))
-bot.on('message', (m) => console.log('[chat]', m.toString()))
+// player chat: this server's chat type only renders the content, so the sender is added from the tab list
+const senderName = (uuid) => { const p = Object.values(bot.players).find(x => x.uuid === uuid); return p ? p.username : (uuid ? uuid.slice(0, 8) : '?') }
+bot.on('message', (m, pos, sender) => {
+  if (pos === 'chat') console.log(`[chat] <${senderName(sender)}> ${m.toString()}`)
+  else if (pos === 'game_info') console.log('[actionbar] ' + m.toString())
+  else console.log('[server] ' + m.toString())
+})
 bot.on('kicked', (r) => console.log('[kicked]', JSON.stringify(r)))
 let everLoggedIn = false
 bot.on('login', () => { everLoggedIn = true })
@@ -194,9 +202,9 @@ const getState = () => ({
   bot: { state: bot._client.state, gm: bot.game?.gameMode || null, dim: bot.game?.dimension || null, pos: bot.entity ? [bot.entity.position.x, bot.entity.position.y, bot.entity.position.z].map(v => Math.round(v)) : null, players: Object.keys(bot.players).length },
   rec: rec.info(),
   matchlog: matchlog.info(),
-  matches: { location: matches.location, modes: matches.modes, list: matches.list.map(m => ({ ...m, wanted: matches.wanted(m) })), current: matches.current, polling: matches.polling, pollMs: matches.pollMs, auto: matches.auto, autoTour, lastRefresh: matches.lastRefresh },
+  matches: { following: matches.following, location: matches.location, modes: matches.modes, list: matches.list.map(m => ({ ...m, wanted: matches.wanted(m) })), current: matches.current, polling: matches.polling, pollMs: matches.pollMs, auto: matches.auto, autoTour, lastRefresh: matches.lastRefresh },
   idle: idle.info(),
   camera: { tour: camera.tourInfo, dwellMs: tourDwell, stats: camera.stats, roster: camera.roster() },
   logFile: logger.file
 })
-if (cfg.webui?.enabled !== false) startWebUI({ port: cfg.webui?.port || 8780, host: cfg.webui?.host || '127.0.0.1', token: cfg.webui?.token, tokenFile: require('path').join(cfg.profilesFolder || './.auth', 'webui-token'), getState, handle, logger, recordingsDir: cfg.recordingsDir })
+if (cfg.webui?.enabled !== false) startWebUI({ port: cfg.webui?.port || 8780, host: cfg.webui?.host || '127.0.0.1', token: cfg.webui?.token, tokenFile: require('path').join(cfg.profilesFolder || './.auth', 'webui-token'), getState, handle, commands: () => Object.keys(commands), logger, recordingsDir: cfg.recordingsDir })

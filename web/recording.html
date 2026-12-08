@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Replay Bot · 录像详情</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<div class="wrap">
+  <div class="row" style="margin:6px 0 14px"><a href="/recordings">← 全部录像</a></div>
+  <div id="page"><div class="glass empty">加载中…</div></div>
+</div>
+<script src="/static/common.js"></script>
+<script>
+topbar('/recordings')
+const name = decodeURIComponent(location.pathname.split('/').pop())
+document.title = 'Replay Bot · ' + name
+function stats (teams) {
+  return Object.entries(teams || {}).map(([team, rows]) => `<h3 class="c-${TEAMS[team] || ''}" style="margin:14px 0 4px;font-size:14px">${esc(team)}</h3>
+    <table class="statt"><thead><tr><th>玩家</th><th>K</th><th>D</th><th>A</th><th>ADR</th><th>KAST</th><th>Rating</th></tr></thead><tbody>${rows.map(r => `<tr>
+      <td>${r.mvp ? '<span class="tag warn">MVP</span> ' : ''}${esc(r.name)}</td><td>${r.k}</td><td>${r.d}</td><td>${r.a}</td><td>${r.adr}</td><td>${r.kast}%</td>
+      <td><b>${r.rating.toFixed(2)}</b>${r.provisional ? ` <span class="hint">暂定 · ${r.rounds} 回合</span>` : ''}</td></tr>`).join('')}</tbody></table>`).join('')
+}
+const WHY = (r) => { if (!r) return ''; const M = [[/^back in lobby/, '被送回大厅'], [/^game over/, '比赛结束'], [/refused/, '加入被拒'], [/gone from/, '对局已消失'], [/program stopped/, '程序停止'], [/switched/, '换到别的对局'], [/server switch/, '切换了服务器'], [/could not get back/, '一直回不去']]; const m = M.find(([re]) => re.test(r)); return m ? m[1] : r }
+async function load () {
+  const res = await fetch('/api/recording?name=' + encodeURIComponent(name))
+  if (!res.ok) return setHtml('page', '<div class="glass empty">找不到这个录像</div>')
+  const f = await res.json()
+  const m = f.meta && f.meta.match
+  const n = encodeURIComponent(f.name)
+  const dl = `<a class="btn pri" href="/api/rec/${n}">下载 .mcpr</a>${f.meta ? ` <a class="btn" href="/api/rec/${n}.json">详情 JSON</a>` : ''}${m && m.statsUrl ? ` <a class="btn" href="${esc(m.statsUrl)}" target="_blank" rel="noopener">官方战绩 ↗</a>` : ''}`
+  if (!m) return setHtml('page', `<section class="glass card"><h2 class="mono">${esc(f.name)}</h2><p class="hint">${fmtSize(f.size)} · ${fmtTime(f.mtime)} · 没有对局信息（旧格式）</p>${dl}</section>`)
+  const rounds = m.rounds || []
+  const ct = rounds.filter(r => TEAMS[r.winner] === 'ct').length
+  const t = rounds.filter(r => TEAMS[r.winner] === 't').length
+  const RS = { elimination: '全歼', bomb_defused: '拆弹', bomb_exploded: '爆炸', time: '时间到', timeout: '时间到' }
+  const chat = m.chat || []
+  setHtml('page', `
+  <section class="glass card" style="margin-bottom:18px">
+    <div class="now">
+      <div><div class="hint">${esc(m.mode || '')} · <span class="mono">${esc(m.id)}</span></div>
+        <div style="font-size:26px;font-weight:700;text-transform:capitalize">${esc(m.map || '')}</div>
+        ${m.result && m.result.winner ? `<span class="tag ${TEAMS[m.result.winner] || ''}">${esc(m.result.winner)} 赢得比赛</span>` : (m.end ? '<span class="tag">没录到结算</span>' : '<span class="tag acc">进行中</span>')}</div>
+      <div class="score"><span class="ct">${ct}<small> CT</small></span><span class="x">:</span><span class="t">${t}<small> T</small></span></div>
+      <div class="hint">${esc(m.start || '')} → ${esc(m.end || '…')}　时长 ${fmtDur(m.durationMs || 0)}<br>
+        录到 ${rounds.length} 个回合 · ${(m.players || []).length} 名玩家 · ${fmtSize(f.size)}${(m.stays || []).length > 1 ? `<br>中途被送回大厅 ${(m.stays || []).length - 1} 次，录像里这些空档已剪掉` : ''}</div>
+      <span class="grow"></span><div class="row">${dl}</div>
+    </div>
+  </section>
+  <div class="detail">
+    <div class="col">
+      ${m.result && Object.keys(m.result.teams || {}).length ? `<section class="glass card"><h2>比赛数据统计</h2>${stats(m.result.teams)}</section>` : ''}
+      <section class="glass card"><h2>回合 <span class="sub">${rounds.length}</span></h2>
+        ${rounds.length ? `<div class="rounds">${rounds.map((r, i) => `<div class="rd ${TEAMS[r.winner] || ''}" title="${esc(r.time)} · ${esc(r.winner)} 获胜（${esc(r.reason)}）">${i + 1}<small>${esc(RS[r.reason] || r.reason)}</small></div>`).join('')}</div>` : '<div class="empty">没有录到回合结果</div>'}
+      </section>
+      <section class="glass card"><h2>聊天 <span class="sub">${chat.length}</span></h2>
+        <div class="chat">${chat.length ? chat.map(c => `<div class="ln"><span class="ts">${esc((c.time || '').slice(11))}</span>${c.from ? `<b>${esc(c.from)}</b>  ` : ''}<span class="${c.from ? '' : 'hint'}">${esc(c.text)}</span></div>`).join('') : '<div class="empty">没有聊天</div>'}</div>
+      </section>
+    </div>
+    <div class="col">
+      <section class="glass card"><h2>玩家 <span class="sub">${(m.players || []).length}</span></h2>
+        <div class="chips">${(m.players || []).map(p => `<span class="chip" title="${esc(p.firstSeen + ' → ' + p.lastSeen)}">${esc(p.name)}</span>`).join('') || '<span class="hint">—</span>'}</div></section>
+      <section class="glass card"><h2>进出记录</h2>
+        <table><tbody>${(m.stays || []).map(s => `<tr><td class="mono">${esc((s.joined || '').slice(11))}</td><td class="mono">${esc((s.left || '').slice(11) || '…')}</td><td class="hint">${esc(WHY(s.reason))}</td></tr>`).join('')}</tbody></table></section>
+    </div>
+  </div>`)
+}
+load()
+live()
+</script>
+</body>
+</html>

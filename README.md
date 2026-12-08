@@ -68,3 +68,14 @@ verification is over (`waitFor: {event: "ready"}`), then `/server ce-1`. Lobby w
 - The camera tour only teleports to players of the match (team prefix `matches.tourTeamPrefix`, default `ember_`); teleporting to someone in the lobby made the server throw the bot out of the match.
 
 - `webui.token: false` in config.json turns the token off (trusted LAN only). Browsers from other sites are still refused (Origin must match the Host), but anyone who can reach the port can control the bot.
+
+## One file per game
+
+A recording covers one whole game (all rounds), named `<time>_<map>_<match-id>.mcpr`. When the server sends spectators
+back to the lobby during a game, the bot rejoins within seconds; the time spent outside is cut out of the file and the
+boss bars / tab list / teams are resynchronised. The file is sealed when the game is over (`比赛结束！`) or the match
+disappears from `/ce game list`. `<file>.mcpr.json` holds the rounds (`回合结束！… 获胜（…）`), the final scoreboard
+(K-D-A, ADR, KAST, Rating, MVP), the official stats link, players (corpses `CEBody*` excluded), chat with senders.
+
+Web UI pages: `/` overview + console (chat, rounds, events, commands; Tab completion, ↑↓ history), `/recordings`,
+`/recordings/<file>` (scoreboard, rounds, chat, download), `/logs` (full log).

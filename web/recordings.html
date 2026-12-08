@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Replay Bot · 录像</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<div class="wrap">
+  <div class="row" style="margin:6px 0 4px">
+    <h2 style="margin:0;font-size:20px">录像</h2><span class="hint" id="sum"></span><span class="grow"></span>
+    <input type="search" id="q" placeholder="地图 / 文件名 / 对局 id">
+  </div>
+  <div id="list"></div>
+  <details class="glass card" id="legacy-box" style="margin-top:22px" hidden>
+    <summary>其他文件（旧格式或没有对局信息）</summary>
+    <table><tbody id="legacy"></tbody></table>
+  </details>
+</div>
+<script src="/static/common.js"></script>
+<script>
+topbar('/recordings')
+let files = []
+const day = (f) => (f.match && f.match.start ? f.match.start : fmtTime(f.mtime)).slice(0, 10)
+function card (f) {
+  const m = f.match
+  const n = encodeURIComponent(f.name)
+  const ct = m.rounds.filter(w => TEAMS[w] === 'ct').length
+  const t = m.rounds.filter(w => TEAMS[w] === 't').length
+  const win = m.winner ? `<span class="tag ${TEAMS[m.winner] || ''}">${esc(m.winner)} 胜</span>` : (m.final ? '<span class="tag">未录到结算</span>' : '<span class="tag acc">进行中</span>')
+  return `<a class="glass recc" href="/recordings/${n}" style="color:inherit;text-decoration:none">
+    <div class="t1"><span class="map">${esc(m.map || '?')}</span>${m.mode === 'bomb_defusal' ? '<span class="tag t">爆破</span>' : ''}<span class="grow"></span>${win}</div>
+    <div class="t1"><span class="sc"><span class="c-ct">${ct}</span> : <span class="c-t">${t}</span></span><span class="hint">录到 ${m.rounds.length} 个回合</span></div>
+    ${m.rounds.length ? `<div class="bar">${m.rounds.map(w => `<i class="${TEAMS[w] || ''}"></i>`).join('')}</div>` : ''}
+    <div class="meta"><span>${esc((m.start || '').slice(11, 16))} – ${esc((m.end || '').slice(11, 16) || '…')}</span><span>${fmtDur(m.durationMs || 0)}</span><span>${m.players} 名玩家</span><span>${fmtSize(f.size)}</span></div>
+    <div class="acts" onclick="event.preventDefault()"><button class="sm pri" onclick="location.href='/api/rec/${n}'">下载 .mcpr</button><button class="sm" onclick="location.href='/recordings/${n}'">详情</button></div>
+  </a>`
+}
+function render () {
+  const q = $('q').value.trim().toLowerCase()
+  const hit = (f) => !q || f.name.toLowerCase().includes(q) || (f.match && ((f.match.map || '').toLowerCase().includes(q) || (f.match.id || '').startsWith(q)))
+  const ms = files.filter(f => f.match && hit(f))
+  const other = files.filter(f => !f.match && hit(f))
+  const days = [...new Set(ms.map(day))]
+  setHtml('list', ms.length ? days.map(d => `<div class="day">${d}</div><div class="recs">${ms.filter(f => day(f) === d).map(card).join('')}</div>`).join('') : '<div class="glass empty" style="margin-top:14px">还没有对局录像</div>')
+  $('legacy-box').hidden = !other.length
+  setHtml('legacy', other.map(f => `<tr><td class="mono">${esc(f.name)}</td><td class="hint">${fmtSize(f.size)}</td><td class="hint">${fmtTime(f.mtime)}</td><td style="text-align:right"><a class="btn sm" href="/api/rec/${encodeURIComponent(f.name)}">下载</a></td></tr>`).join(''))
+  setHtml('sum', `${ms.length} 场对局 · ${other.length} 个其他文件 · 共 ${fmtSize(files.reduce((a, f) => a + f.size, 0))}`)
+}
+async function load () { files = await (await fetch('/api/recordings')).json(); render() }
+$('q').oninput = render
+load(); setInterval(load, 30000)
+live()
+</script>
+</body>
+</html>

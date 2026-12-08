@@ -1,130 +1,149 @@
 'use strict'
-// Per-match details stored next to the recording: <file>.mcpr.json
-// One recording file can contain several matches (we stay connected between them), so the sidecar has a list;
-// every entry has offsets (ms) into the recording so a viewer can jump to it.
+// Details of one match (a whole game, all rounds), saved next to its recording as <file>.mcpr.json:
+// times, the stays in the match (the server sometimes sends spectators back to the lobby), round results,
+// players, chat, and the final scoreboard the server prints when the game is over.
 const fs = require('fs')
+const path = require('path')
 const time = require('./time')
 
-const NOISE = [/^=== 活跃对局/, /^[0-9a-f-]{36}\s/, /\[喊话\]/, /»»»/, /^\s*\|?\s*$/, /^Unknown or incomplete command/, /<--\[HERE\]/]
-const RATING = /rating|评分|评级|MVP|K\/?D|KDA|ADR|击杀|伤害|爆头|胜利|失败|获胜|比赛结束|对局结束|结算|得分/i
-const TAIL_MS = 30000 // the result is printed around the end of a match; keep listening a little after we are moved out
-const PRE_MS = 25000
+// Lines that are not match chat.
+const NOISE = [/^=== 活跃对局/, /^[0-9a-f-]{36}\s/, /\[喊话\]/, /»»»\s*\[/, /^Unknown or incomplete command/, /<--\[HERE\]/, /^(已加入对局旁观|无法加入该对局)/, /^▬+$/]
+const CORPSE = /^CEBody/ // corpses are fake players in the tab list
+const ROUND = /^回合结束！(.+?)\s*获胜（(.+?)）/
+const OVER = /^比赛结束！(.+?)\s*赢得比赛/
+const STATS_URL = /^本局战绩\s*»\s*(\S+)/
+const TEAM = /^(恐怖分子|反恐精英)$/
+// "★ Aether_nhwj  K-D-A 25-16-10  ADR 136  KAST 77%  Rating 1.63" / "... Rating 暂定 0.78 (2 回合)"
+const ROW = /^(★\s*)?(\S+)\s+K-D-A\s+(\d+)-(\d+)-(\d+)\s+ADR\s+(\d+)\s+KAST\s+(\d+)%\s+Rating\s+(暂定\s+)?([\d.]+)(?:\s*\((\d+)\s*回合\))?/
 
 class MatchLog {
   constructor ({ bot, camera, rec, matches }) {
     this.bot = bot; this.camera = camera; this.rec = rec; this.matches = matches
-    this.docs = new Map() // recording path -> document
-    this.cur = null       // entry currently being filled (in the match or in its tail)
-    this.pending = null   // joined, recording not (yet) confirmed
+    this.cur = null // the match being followed
+    this.lastLeft = 0
     this.timer = setInterval(() => this._sample(), 5000)
     this.timer.unref()
-    bot.on('message', (m) => this._chat(m.toString()))
+    // player chat gets its sender (the server's chat type shows only the content); only system lines are parsed
+    bot.on('message', (m, pos, sender) => {
+      if (pos === 'game_info') return
+      if (pos === 'chat') { const p = Object.values(bot.players).find(x => x.uuid === sender); this._chat(m.toString(), p ? p.username : '?') } else this._chat(m.toString())
+    })
   }
 
-  // matches 'joined': remember what the list said about it
-  start (id) {
-    const l = this.matches.list.find(x => x.id === id) || {}
-    this.pending = {
-      id, mode: l.mode || null, map: l.map || null, phase: l.name || null, initial: { ct: l.ct ?? null, t: l.t ?? null, spec: l.spec ?? null },
-      joinedAt: Date.now(), offsetMs: null, leftAt: null, leftOffsetMs: null, durationMs: null, result: null,
-      players: {}, peakPlayers: 0, chat: [], summary: [], rating: []
+  // matches 'joined': first join of a match creates the entry, a re-join adds a stay
+  join (id) {
+    if (this.cur && this.cur.id !== id) this.finish('switched to another match')
+    if (!this.cur) {
+      const l = this.matches.list.find(x => x.id === id) || {}
+      this.cur = {
+        id, mode: l.mode || null, map: l.map || null, file: null, t0: null,
+        firstJoinAt: Date.now(), endedAt: null, endReason: null,
+        stays: [], rounds: [], players: {}, chat: [],
+        result: null, statsUrl: `https://www.imc.re/stats/counterember/matches/${id}`
+      }
     }
+    this.cur.stays.push({ joinedAt: Date.now(), leftAt: null, reason: null })
   }
 
-  // the recording is kept now: attach the pending entry to the file
+  // 7 s later and still spectating: the recording is kept; attach the entry to its file
   bind () {
-    const e = this.pending
-    if (!e || !this.rec.recording || !this.rec.file) return
-    this.pending = null
-    this._finish(this.cur)
-    e.file = this.rec.file
-    e.t0 = this.rec.t0
-    e.offsetMs = Math.max(0, e.joinedAt - e.t0)
-    let d = this.docs.get(e.file)
-    if (!d) { d = { file: require('path').basename(e.file), recordingStartedAt: this.rec.t0, recordingStartedAtText: time.fmtSec(this.rec.t0), timezone: 'Asia/Shanghai (UTC+8)', matches: [] }; this.docs.set(e.file, d) }
-    d.matches.push(e)
-    this.cur = e
-    this._sample()
-    this._save(e)
-  }
-
-  discard () { this.pending = null }
-
-  end (why) {
     const e = this.cur
-    if (!e || e.leftAt) return
-    e.leftAt = Date.now()
-    e.leftAtText = time.fmtSec(e.leftAt)
-    e.leftOffsetMs = e.t0 ? e.leftAt - e.t0 : null
-    e.durationMs = e.leftAt - e.joinedAt
-    e.result = why
-    this._save(e)
-    clearTimeout(e._tail)
-    e._tail = setTimeout(() => this._finish(e), TAIL_MS)
+    if (!e || e.file || !this.rec.recording || this.rec.matchId !== e.id) return
+    e.file = this.rec.file
+    this._sample()
+    this._save()
   }
+
+  leave (why) {
+    const s = this.cur && this.cur.stays[this.cur.stays.length - 1]
+    if (!s || s.leftAt) return
+    s.leftAt = Date.now(); s.reason = why
+    this.lastLeft = Date.now()
+    this._save()
+  }
+
+  // the match is over (or abandoned): final save; an entry that never got a file is dropped
+  finish (why) {
+    const e = this.cur
+    if (!e) return
+    this.leave(why)
+    e.endedAt = Date.now(); e.endReason = why
+    this._save()
+    this.cur = null
+  }
+
+  flush () { if (this.cur) this.finish('program stopped') }
+
+  _off () { return this.cur && this.cur.file && this.rec.file === this.cur.file && this.rec.recording ? this.rec._now() : null }
 
   _sample () {
     const e = this.cur
-    if (!e || e.leftAt) return
+    if (!e || this.matches.location !== 'match') return
     const now = Date.now()
-    let n = 0
     for (const p of this.camera.roster()) {
-      if (p.gm === 'spectator') continue
-      n++
+      if (p.gm === 3 || CORPSE.test(p.name)) continue
       const r = e.players[p.name] || (e.players[p.name] = { team: p.team, first: now })
       r.team = p.team || r.team
       r.last = now
     }
-    e.peakPlayers = Math.max(e.peakPlayers, n)
   }
 
-  _chat (text) {
+  _chat (text, sender = null) {
     const e = this.cur
-    if (!e || (e.leftAt && Date.now() > e.leftAt + TAIL_MS)) return
-    for (const t of text.split('\n').map(s => s.trim().replace(/^\|\s*/, '')).filter(Boolean)) {
-      if (NOISE.some(re => re.test(t))) continue
-      if (/^(已加入对局旁观|无法加入该对局)/.test(t)) continue
-      e.chat.push({ t: Date.now(), off: e.t0 ? Date.now() - e.t0 : null, text: t })
-      if (e.chat.length > 600) e.chat.shift()
+    if (!e) return
+    // in the match, or just thrown out of it (the scoreboard arrives right before the server sends us back)
+    const live = this.matches.location === 'match' || Date.now() - this.lastLeft < 15000
+    if (!live) return
+    if (sender) { e.chat.push({ time: time.fmtSec(), offsetMs: this._off(), from: sender, text: text.trim() }); this._throttledSave(); return }
+    let team = null
+    let changed = false
+    for (const raw of text.split('\n')) {
+      const t = raw.trim().replace(/^\|\s*/, '')
+      if (!t || NOISE.some(re => re.test(t))) continue
+      let m
+      if ((m = t.match(ROUND))) { e.rounds.push({ time: time.fmtSec(), offsetMs: this._off(), winner: m[1], reason: m[2] }); changed = true; continue }
+      if (t === '比赛数据统计') { e.result = e.result || { winner: null, teams: {} }; continue }
+      if ((m = t.match(TEAM)) && e.result) { team = m[1]; e.result.teams[team] = []; continue }
+      if ((m = t.match(ROW)) && e.result && team) {
+        e.result.teams[team].push({ name: m[2], mvp: !!m[1], k: +m[3], d: +m[4], a: +m[5], adr: +m[6], kast: +m[7], rating: +m[9], provisional: !!m[8], rounds: m[10] ? +m[10] : null })
+        changed = true
+        continue
+      }
+      if ((m = t.match(OVER))) { e.result = e.result || { winner: null, teams: {} }; e.result.winner = m[1]; changed = true; continue }
+      if ((m = t.match(STATS_URL))) { e.statsUrl = m[1]; changed = true; continue }
+      e.chat.push({ time: time.fmtSec(), offsetMs: this._off(), text: t })
+      if (e.chat.length > 2000) e.chat.shift()
     }
+    if (changed) this._save()
   }
 
-  _finish (e) {
-    if (!e || e.final) return
-    e.final = true
-    clearTimeout(e._tail)
-    const from = (e.leftAt || Date.now()) - PRE_MS
-    const win = e.chat.filter(c => c.t >= from)
-    e.summary = win.map(c => c.text)
-    e.rating = win.filter(c => RATING.test(c.text)).map(c => c.text)
-    if (this.cur === e) this.cur = null
-    this._save(e)
-  }
+  _throttledSave () { if (!this._st) this._st = setTimeout(() => { this._st = null; this._save() }, 5000) }
 
-  // end of the process / rotation
-  flush () { if (this.cur) { if (!this.cur.leftAt) this.end('program stopped'); this._finish(this.cur) } }
-
-  _save (e) {
-    const d = this.docs.get(e.file)
-    if (!d) return
-    const players = (x) => Object.entries(x.players).map(([name, v]) => ({ name, team: v.team || null, firstSeen: time.fmtSec(v.first), lastSeen: time.fmtSec(v.last) }))
+  _save () {
+    const e = this.cur
+    if (!e || !e.file) return
     const out = {
-      ...d,
-      matches: d.matches.map(x => ({
-        id: x.id, mode: x.mode, map: x.map, phaseAtJoin: x.phase, initial: x.initial,
-        joinedAt: x.joinedAt, joinedAtText: time.fmtSec(x.joinedAt), offsetMs: x.offsetMs,
-        leftAt: x.leftAt, leftAtText: x.leftAtText || null, leftOffsetMs: x.leftOffsetMs, durationMs: x.durationMs,
-        result: x.result, peakPlayers: x.peakPlayers, players: players(x),
-        rating: x.rating, summary: x.summary, chat: x.chat.map(c => ({ time: time.fmtSec(c.t), offsetMs: c.off, text: c.text })), final: !!x.final
-      }))
+      file: path.basename(e.file), timezone: 'Asia/Shanghai (UTC+8)',
+      match: {
+        id: e.id, mode: e.mode, map: e.map, statsUrl: e.statsUrl,
+        start: time.fmtSec(e.firstJoinAt), end: e.endedAt ? time.fmtSec(e.endedAt) : null, endReason: e.endReason,
+        durationMs: (e.endedAt || Date.now()) - e.firstJoinAt,
+        stays: e.stays.map(s => ({ joined: time.fmtSec(s.joinedAt), left: s.leftAt ? time.fmtSec(s.leftAt) : null, reason: s.reason })),
+        rounds: e.rounds,
+        result: e.result,
+        players: Object.entries(e.players).map(([name, v]) => ({ name, team: v.team || null, firstSeen: time.fmtSec(v.first), lastSeen: time.fmtSec(v.last) })),
+        chat: e.chat
+      }
     }
     try { fs.writeFileSync(e.file + '.json.tmp', JSON.stringify(out, null, 1)); fs.renameSync(e.file + '.json.tmp', e.file + '.json') } catch (err) { console.warn('[matchlog] ' + err.message) }
   }
 
-  // for the live UI
   info () {
     const e = this.cur
-    return e ? { id: e.id, mode: e.mode, map: e.map, players: Object.keys(e.players).length, peakPlayers: e.peakPlayers, since: e.joinedAt, chat: e.chat.length } : null
+    if (!e) return null
+    const score = { CT: 0, T: 0 }
+    for (const r of e.rounds) { if (r.winner === '反恐精英') score.CT++; else if (r.winner === '恐怖分子') score.T++ }
+    return { id: e.id, map: e.map, mode: e.mode, rounds: e.rounds.length, score, lastRound: e.rounds[e.rounds.length - 1] || null, stays: e.stays.length, players: Object.keys(e.players).length, since: e.firstJoinAt, file: e.file ? path.basename(e.file) : null }
   }
 }
-module.exports = { MatchLog }
+module.exports = { MatchLog, CORPSE }

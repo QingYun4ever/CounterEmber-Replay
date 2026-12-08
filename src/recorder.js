@@ -20,7 +20,18 @@ const DROP = new Set([
 ])
 // 'login' in play state IS needed (join game) -- do not drop. (login_play above is a no-op alias guard.)
 
+const LOBBY_WORLD = 'minecraft:overworld'
 const worldOf = (d) => { const w = (d && d.worldState) || d || {}; return w.name || String(w.dimension) } // match worlds are minecraft:ce_pool_N, the lobby minecraft:overworld
+
+// Packets that bring a viewer from the state it had when we left (`was`) to the current one (epoch e).
+function resync (version, was, e) {
+  const ser = require('./bossbar').serializer(version)
+  const out = []
+  for (const id of was.bars) out.push(ser.createPacketBuffer({ name: 'boss_bar', params: { entityUUID: id, action: 1 } }))
+  if (was.players.length) out.push(ser.createPacketBuffer({ name: 'player_remove', params: { players: was.players } }))
+  for (const t of was.teams) out.push(ser.createPacketBuffer({ name: 'teams', params: { team: t, mode: 1 } }))
+  return out.concat(e.bars.snapshot(), e.tab.snapshot())
+}
 
 class Recorder {
   constructor (client, opts) {
@@ -32,6 +43,10 @@ class Recorder {
     this.markers = []
     this.want = false
     this.part = 0
+    this.pausedTotal = 0
+    this.paused = null
+    this.follow = null
+    this.matchId = null
     this.label = 'rec'
     this.keep = false
     this.file = null
@@ -49,6 +64,7 @@ class Recorder {
     // New server / transfer: stale world state must not be replayed as a prefix.
     const old = this.epoch
     this.epoch = this._freshEpoch()
+    this.follow = null
     // Server switch: seal the current file (discarded unless kept) and begin a fresh, complete one.
     if (this.writer) this._seal(old.packs).catch(console.error)
     if (this.want || this.opts.autoRecord) this._pendingAuto = true
@@ -58,7 +74,7 @@ class Recorder {
 
   info () {
     const w = this.writer
-    return { recording: !!w, kept: this.keep, file: w ? path.basename(this.file) : null, packets: w ? w.count : 0, durationMs: w ? Date.now() - this.t0 : 0, chunks: this.epoch.chunks.size }
+    return { recording: !!w, kept: this.keep, paused: !!this.paused, match: this.matchId, file: w ? path.basename(this.file) : null, packets: w ? w.count : 0, durationMs: w ? this._now() - (this.paused ? Date.now() - this.paused.at : 0) : 0, chunks: this.epoch.chunks.size }
   }
 
   // ReplayMod feeds exactly one packet per decode; trailing bytes make Minecraft's decoder throw
@@ -106,23 +122,17 @@ class Recorder {
           const world = worldOf(data)
           const was = e.world
           e.world = world
-          // One file per match: a change of world (lobby <-> ce_pool_N) is the boundary. The old file is sealed (kept only
-          // if it was marked), the new one starts with this respawn and the tab list / team state it needs.
-          // (The respawn back to the lobby still says gamemode spectator; the switch to survival follows later.)
-          if (this.writer && was && world !== was && this.opts.splitByMatch !== false) {
-            this._seal(e.packs).catch(console.error)
-            this.start(world.startsWith('minecraft:ce_pool') ? this.label : 'lobby', false)
-            this.keep = false // kept only once index.js confirms we really are watching a match (rec.begin)
-            return // the respawn is already the last packet of the prefix
-          }
+          if (this.follow && world !== was) { if (this._matchRespawn(world, buf)) return }
           break
         }
         case 'map_chunk': e.chunks.set(data.x + ',' + data.z, buf); break
         case 'unload_chunk': e.chunks.delete(data.chunkX + ',' + data.chunkZ); break
       }
     }
-    if (this.writer) this.writer.write(Date.now() - this.t0, buf)
+    if (this.writer && !this.paused) this.writer.write(this._now(), buf)
   }
+
+  _now () { return Date.now() - this.t0 - this.pausedTotal }
 
   // ReplayMod style: point the pack at replay://<requestId> (hash empty) and ship the pack inside the .mcpr.
   _rewritePack (data, buf) {
@@ -148,7 +158,8 @@ class Recorder {
     if (this.writer) return null
     this.keep = this.want
     const stamp = require('./time').stamp()
-    const file = path.join(this.opts.dir, `${stamp}_${label}${this.part ? '_p' + this.part : ''}.mcpr`)
+    let file = path.join(this.opts.dir, `${stamp}_${label}.mcpr`)
+    for (let i = 2; fs.existsSync(file) || fs.existsSync(file + '.tmcpr.part'); i++) file = path.join(this.opts.dir, `${stamp}_${label}-${i}.mcpr`)
     this.writer = new McprWriter(file, {
       singleplayer: false,
       serverName: this.opts.serverName,
@@ -163,6 +174,9 @@ class Recorder {
       players: []
     })
     this.t0 = Date.now()
+    this.pausedTotal = 0
+    this.paused = null
+    this.matchId = null
     if (this.loginSuccess) this.writer.write(0, this.loginSuccess)
     else console.warn('[rec] WARNING: no LoginSuccess captured; ReplayMod will not decode this file')
     if (!live) {
@@ -184,7 +198,57 @@ class Recorder {
     return file
   }
 
-  mark (name) { this.markers.push({ t: Date.now() - this.t0, name }); return this.markers.length }
+  mark (name) { this.markers.push({ t: this._now(), name }); return this.markers.length }
+
+  // ---- one file per match (game, not round) ----
+  // The server sends spectators back to the lobby now and then during a match (half time, team changes...). The file
+  // stays open while we are out: nothing is written, and when we come back the gap is cut out of the timeline and
+  // the boss bars / tab list / teams are resynchronised (the viewer still has the state from before we left).
+
+  // index.js: we are about to (re)enter match `id`.
+  followMatch (id, label) { this.follow = { id, label } }
+
+  // index.js: the join is real (still spectating a few seconds later): keep the file.
+  confirm () { if (this.writer && this.matchId) this.keep = true }
+
+  // index.js: the match is over (or we gave up on it). Seals the file (kept if confirmed).
+  async endMatch () {
+    this.follow = null
+    if (!this.writer || !this.matchId) return null
+    return this._seal(this.epoch.packs)
+  }
+
+  // world change while following a match. Returns true if the respawn was consumed (written as part of a prefix).
+  _matchRespawn (world, buf) {
+    const inMatch = world !== LOBBY_WORLD
+    const e = this.epoch
+    if (inMatch) {
+      if (this.writer && this.matchId === this.follow.id) {
+        if (!this.paused) return false
+        // back in the same match: cut the gap, resync what changed while we were away
+        this.pausedTotal += Date.now() - this.paused.at
+        const gap = Date.now() - this.paused.at
+        const was = this.paused
+        this.paused = null
+        const t = this._now()
+        this.writer.write(t, buf)
+        for (const b of resync(this.opts.version, was, e)) this.writer.write(t, b)
+        this.mark(`rejoined after ${Math.round(gap / 1000)}s in the lobby`)
+        console.log(`[rec] back in the match after ${Math.round(gap / 1000)}s; gap cut out of ${path.basename(this.file)}`)
+        return true
+      }
+      if (this.writer) this._seal(e.packs).catch(console.error) // another match (or a manual recording)
+      this.start(this.follow.label, false) // prefix ends with this respawn
+      this.keep = false
+      this.matchId = this.follow.id
+      return true
+    }
+    if (this.writer && this.matchId && !this.paused) {
+      this.paused = { at: Date.now(), bars: [...e.bars.bars.keys()], players: [...e.tab.players.keys()], teams: [...e.tab.teams.keys()] }
+      console.log('[rec] sent back to the lobby; recording paused until we rejoin the match')
+    }
+    return false
+  }
 
   // `rec start`: keep the file currently being recorded (it began at the server switch, so it is complete).
   begin (label = 'rec') {
@@ -217,6 +281,8 @@ class Recorder {
     this.part++
     const w = this.writer
     this.writer = null
+    this.matchId = null
+    this.paused = null
     const keep = this.keep
     this.keep = false
     w.markers = this.markers

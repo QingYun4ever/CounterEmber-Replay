@@ -11,6 +11,8 @@ class Matches extends EventEmitter {
     this.bot = bot
     this.list = []
     this.current = null // match id we are spectating
+    this.following = null // match we are recording: survives the server sending us to the lobby between rounds
+    this._missingF = 0
     this.polling = false
     this.pollMs = opts.pollMs || 15000
     this.auto = opts.auto !== false // join the first match whenever we are not in one
@@ -23,8 +25,8 @@ class Matches extends EventEmitter {
     this._missing = 0
     this._pollTimer = null
     this.banned = new Map() // match id -> do not auto-join again before (a match we were just thrown out of can linger in the list)
-    bot.on('message', (m) => this._onMessage(m))
-    bot._client.on('state', (n) => { if (n === 'configuration') this._left('server switch') })
+    bot.on('message', (m, pos) => { if (pos !== 'chat' && pos !== 'game_info') this._onMessage(m) }) // players could type fake lines
+    bot._client.on('state', (n) => { if (n === 'configuration') { this._left('server switch'); this._ended('server switch') } })
     // Spectator = in a match, anything else = lobby. If the server puts us back into a normal game mode while we think
     // we are in a match, the match is over (or we were removed): do not wait for two empty lists.
     bot.on('game', () => {
@@ -40,6 +42,8 @@ class Matches extends EventEmitter {
   _onMessage (m) {
     const text = m.toString()
     if (this.current && Date.now() - this.lastJoinAt < 8000 && /无法加入该对局/.test(text)) { this._left('server refused the join'); return }
+    // game over: the scoreboard and the stats link follow within a second, then the server sends everyone back
+    if (this.following && /^比赛结束！/.test(text)) { const id = this.following; setTimeout(() => { if (this.following === id) this._ended('game over') }, 8000) }
     const found = Matches.parse(text)
     if (!found.length) return
     for (const f of found) this._batch.set(f.id, f)
@@ -58,6 +62,10 @@ class Matches extends EventEmitter {
       if (this.list.some(m => m.id === this.current)) this._missing = 0
       else if (++this._missing >= 2) this._left('match ended')
     }
+    if (this.following) {
+      if (this.list.some(m => m.id === this.following)) this._missingF = 0
+      else if (++this._missingF >= 2) this._ended('gone from the match list')
+    }
   }
 
   _left (why) {
@@ -70,6 +78,18 @@ class Matches extends EventEmitter {
     this.current = null
     this._missing = 0
     this.emit('left', why)
+  }
+
+  // The match we were recording is over (or we gave up on it).
+  _ended (why) {
+    if (!this.following) return
+    const id = this.following
+    console.log(`[matches] match ${id.slice(0, 8)} over (${why})`)
+    this.following = null
+    this._missingF = 0
+    this.banned.set(id, Date.now() + 10 * 60000) // finished matches linger in the list for a while
+    if (this.current === id) this._left(why)
+    this.emit('ended', id, why)
   }
 
   // Where are we? 'connecting' | 'lobby' | 'match' (spectating a match we joined) | 'spectating' (spectator but not via us)
@@ -96,6 +116,9 @@ class Matches extends EventEmitter {
     const m = /^\d+$/.test(s) ? this.list[+s] : { id: s }
     if (!m) throw new Error(`no match #${s}; refresh the list first`)
     const wasSpec = this.bot.game && this.bot.game.gameMode === 'spectator'
+    if (this.following && this.following !== m.id) this._ended('switched to another match')
+    this.following = m.id
+    this._missingF = 0
     this.bot.chat(`/ce game spectate ${m.id}`)
     this.current = m.id
     this.lastJoinAt = Date.now()
@@ -116,7 +139,7 @@ class Matches extends EventEmitter {
   // A manual `/ce game spectate <id>` typed through `say` should count as our current match.
   noteChat (text) {
     const m = String(text).match(/^\/ce game spectate\s+([0-9a-f-]{36})/)
-    if (m) { this.current = m[1]; this.lastJoinAt = Date.now(); this.emit('joined', m[1]) }
+    if (m) { if (this.following && this.following !== m[1]) this._ended('switched to another match'); this.following = m[1]; this._missingF = 0; this.current = m[1]; this.lastJoinAt = Date.now(); this.emit('joined', m[1]) }
   }
 
   wanted (m) { return this.modes.includes(m.mode) }
@@ -132,7 +155,10 @@ class Matches extends EventEmitter {
       this.bot.chat('/ce hub')
       await sleep(3000)
     }
-    const next = this.list.find(m => this.joinable(m) && (this.banned.get(m.id) || 0) < now) // an empty match cannot be spectated
+    const free = (m) => this.joinable(m) && (this.banned.get(m.id) || 0) < now
+    // stay with the match we are recording (wait while it is between rounds); otherwise take the first joinable one
+    const fol = this.following && this.list.find(m => m.id === this.following)
+    const next = fol ? (free(fol) ? fol : null) : this.list.find(free)
     if (this.auto && !this.current && next && now - this.lastJoinAt > 3000) this.join(next.id)
   }
 
@@ -145,7 +171,7 @@ class Matches extends EventEmitter {
       if (!this.polling) return
       try { await this.tick() } catch (e) { console.warn('[matches] refresh failed: ' + e.message) }
       // while there is something to join and we are not in a match, look again quickly (a round ends every minute or so)
-      const quick = this.auto && !this.current && this.list.some(m => this.joinable(m))
+      const quick = this.auto && !this.current && (this.following || this.list.some(m => this.joinable(m)))
       if (this.polling) this._pollTimer = setTimeout(loop, quick ? Math.min(this.pollMs, 5000) : this.pollMs)
     }
     this._pollTimer = setTimeout(loop, 0)

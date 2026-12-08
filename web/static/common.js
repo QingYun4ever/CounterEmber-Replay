@@ -1,0 +1,51 @@
+'use strict'
+/* shared helpers for every page */
+const $ = (id) => document.getElementById(id)
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+const setHtml = (el, h) => { if (typeof el === 'string') el = $(el); if (el && el._h !== h) { el._h = h; el.innerHTML = h } } // no-op redraws would eat clicks
+const TZ = 'Asia/Shanghai'
+const _dtf = new Intl.DateTimeFormat('zh-CN', { timeZone: TZ, hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+const fmtTime = (ms) => { const o = {}; _dtf.formatToParts(new Date(ms)).forEach(p => { o[p.type] = p.value }); return `${o.year}-${o.month}-${o.day} ${o.hour === '24' ? '00' : o.hour}:${o.minute}:${o.second}` }
+const fmtClock = (ms) => fmtTime(ms).slice(11)
+const fmtDur = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); const h = Math.floor(s / 3600); return `${h ? h + ':' : ''}${String(Math.floor(s / 60) % 60).padStart(h ? 2 : 1, '0')}:${String(s % 60).padStart(2, '0')}` }
+const fmtSize = (b) => b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.round(b / 1024) + ' KB'
+const TEAMS = { 反恐精英: 'ct', 恐怖分子: 't' }
+
+async function cmd (line) {
+  const r = await fetch('/api/cmd', { method: 'POST', headers: { 'content-type': 'application/json', 'x-ui': '1' }, body: JSON.stringify({ line }) })
+  return r.json()
+}
+
+// top bar: brand, navigation, live status pills (all pages)
+function topbar (cur) {
+  const nav = [['/', '概览'], ['/recordings', '录像'], ['/logs', '日志']]
+  document.body.insertAdjacentHTML('afterbegin', `<header class="top">
+    <div class="brand"><span class="dot" id="tb-dot"></span>Replay Bot</div>
+    <nav class="nav">${nav.map(([h, t]) => `<a href="${h}" class="${h === cur ? 'cur' : ''}">${t}</a>`).join('')}</nav>
+    <span class="grow"></span><div class="pills" id="tb-pills"></div></header>`)
+}
+const LOC = { connecting: '连接中', lobby: '大厅', match: '对局中', spectating: '旁观（非自动）' }
+function renderTopbar (s) {
+  if (!s) { setHtml('tb-pills', '<span class="pill bad">与 bot 断开，重连中…</span>'); $('tb-dot').className = 'dot'; return }
+  const on = s.bot.state === 'play'
+  $('tb-dot').className = 'dot' + (on ? ' on' : '')
+  const r = s.rec
+  const pills = [
+    `<span class="pill ${on ? 'ok' : ''}">${on ? esc(s.username) : esc(s.bot.state) + '…'}</span>`,
+    `<span class="pill ${s.matches.location === 'match' ? 'acc' : ''}">${LOC[s.matches.location] || esc(s.matches.location)}</span>`,
+    r.recording ? `<span class="pill ${r.paused ? 'paused' : 'rec'}">${r.paused ? '⏸ 暂停' : '● 录制'} ${fmtDur(r.durationMs)}</span>` : '<span class="pill">未录制</span>'
+  ]
+  setHtml('tb-pills', pills.join(''))
+}
+
+// one SSE connection per page: state every second, log entries as they come
+function live ({ onState, onLog } = {}) {
+  let es
+  const open = () => {
+    es = new EventSource('/api/events')
+    es.addEventListener('state', (e) => { const s = JSON.parse(e.data); renderTopbar(s); onState && onState(s) })
+    if (onLog) es.addEventListener('log', (e) => onLog(JSON.parse(e.data)))
+    es.onerror = () => { renderTopbar(null) }
+  }
+  open()
+}
