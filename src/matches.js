@@ -26,7 +26,9 @@ class Matches extends EventEmitter {
     this._pollTimer = null
     this.banned = new Map() // match id -> do not auto-join again before (a match we were just thrown out of can linger in the list)
     bot.on('message', (m, pos) => { if (pos !== 'chat' && pos !== 'game_info') this._onMessage(m) }) // players could type fake lines
-    bot._client.on('state', (n) => { if (n === 'configuration') { this._left('server switch'); this._ended('server switch') } })
+    // a server switch only takes us out of the match: the game goes on and we go back in (index.js gives up on it if
+    // we do not manage within a few minutes; the poller ends it when it disappears from the list)
+    bot._client.on('state', (n) => { if (n === 'configuration') this._left('server switch') })
     // Spectator = in a match, anything else = lobby. If the server puts us back into a normal game mode while we think
     // we are in a match, the match is over (or we were removed): do not wait for two empty lists.
     bot.on('game', () => {

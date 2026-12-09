@@ -24,7 +24,7 @@ for (const s of ['SIGINT', 'SIGTERM']) {
   process.on(s, () => {
     stopping = true
     if (!child || child.exitCode !== null || child.signalCode) process.exit(0)
-    child.kill('SIGTERM')
+    child.kill('SIGINT') // we are stopping for good: the bot seals its recording (SIGTERM would leave it open for a restart)
     setTimeout(() => process.exit(0), 30000).unref()
   })
 }

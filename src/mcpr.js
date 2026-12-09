@@ -9,38 +9,53 @@ const markerJson = (name, t) => ({ realTimestamp: t, value: { name, position: { 
 // whether the file is to be kept and the resource packs. If the process dies before finish(), recoverPart() turns
 // the leftovers into a normal .mcpr on the next start. finish() writes the zip to `<file>.zipping` and renames it,
 // so a half-written zip (no central directory = "corrupt") never carries the .mcpr name.
+//
+// Resuming: when the bot stops in the middle of a game (restart, disconnect, crash), the recorder leaves the .part
+// open-ended with `resume` info in the state file; the next run reopens it (scanPart + McprWriter with `resume`) and
+// keeps appending when it is back in the same game, so a game stays one file.
 const fs = require('fs')
 const path = require('path')
 const zlib = require('zlib')
 const yazl = require('yazl')
 
 class McprWriter {
-  constructor (file, meta) {
+  // resume: { size, count, lastTime, crc, packs } of an existing .part (from scanPart) to append to
+  constructor (file, meta, resume = null) {
     this.file = file
     this.tmp = file + '.tmcpr.part'
     this.stateFile = this.tmp + '.json'
     this.meta = meta
     fs.mkdirSync(path.dirname(file), { recursive: true })
-    this.out = fs.createWriteStream(this.tmp)
+    if (resume) fs.truncateSync(this.tmp, resume.size) // drop a record cut short by a hard kill
+    this.out = fs.createWriteStream(this.tmp, { flags: resume ? 'a' : 'w' })
     this.error = null
     this.out.on('error', (e) => { this.error = e; console.error(`[rec] WRITE ERROR ${path.basename(this.tmp)}: ${e.message}`) })
-    this.lastTime = 0
-    this.count = 0
-    this.crc = 0
+    this.lastTime = resume ? resume.lastTime : 0
+    this.count = resume ? resume.count : 0
+    this.crc = resume ? resume.crc : 0
     this.files = [] // extra { name, file } entries (resource packs)
     this.packIndex = {}
+    for (const p of (resume && resume.packs) || []) { this.packIndex[p.requestId] = p.sha1; if (p.file) this.files.push({ name: `resourcepack/${p.sha1}.zip`, file: p.file }) }
     this.markers = [] // [{ t (ms), name }]
-    this.keep = false
+    this.keep = !!resume // a resumed file is a confirmed game
+    this.resume = null // set by the recorder: what the next run needs to continue this file
     this.saveState()
   }
 
-  // small, rewritten on every change that matters for recovery (start, keep, packs)
+  // small, rewritten on every change that matters for recovery (start, keep, packs, resume info)
   saveState () {
-    const st = { file: this.file, meta: this.meta, keep: this.keep, packs: Object.entries(this.packIndex).map(([requestId, sha1]) => ({ requestId, sha1, file: (this.files.find(f => f.name === `resourcepack/${sha1}.zip`) || {}).file })) }
+    const st = { file: this.file, meta: this.meta, keep: this.keep, resume: this.resume, packs: Object.entries(this.packIndex).map(([requestId, sha1]) => ({ requestId, sha1, file: (this.files.find(f => f.name === `resourcepack/${sha1}.zip`) || {}).file })) }
     try { fs.writeFileSync(this.stateFile, JSON.stringify(st)) } catch (e) { console.warn('[rec] cannot write recovery state: ' + e.message) }
   }
 
   setKeep (v) { if (this.keep !== !!v) { this.keep = !!v; this.saveState() } }
+
+  setResume (r) { this.resume = r; this.saveState() }
+
+  // stop writing but leave the .part and its state for the next run to continue (no zip)
+  close () {
+    return new Promise((resolve, reject) => this.out.end(() => this.error ? reject(this.error) : resolve(this.tmp)))
+  }
 
   addResourcePack (requestId, sha1, file) {
     this.packIndex[requestId] = sha1
@@ -99,6 +114,30 @@ function writeZip (file, { tmcpr, crc, meta, markers = [], packIndex = {}, packs
   })
 }
 
+// Complete records of a .part without loading it: valid size, record count, last timestamp and crc32 of the valid bytes.
+function scanPart (part) {
+  const fd = fs.openSync(part, 'r')
+  try {
+    const total = fs.fstatSync(fd).size
+    const h = Buffer.alloc(8)
+    let pos = 0; let n = 0; let last = 0
+    while (pos + 8 <= total) {
+      if (fs.readSync(fd, h, 0, 8, pos) < 8) break
+      const t = h.readInt32BE(0); const l = h.readInt32BE(4)
+      if (l <= 0 || pos + 8 + l > total) break
+      last = Math.max(last, t); pos += 8 + l; n++
+    }
+    let crc = 0
+    const buf = Buffer.allocUnsafe(8 << 20)
+    for (let o = 0; o < pos;) {
+      const k = fs.readSync(fd, buf, 0, Math.min(buf.length, pos - o), o)
+      if (k <= 0) break
+      crc = zlib.crc32(buf.subarray(0, k), crc); o += k
+    }
+    return { size: pos, count: n, lastTime: last, crc, cut: total - pos }
+  } finally { fs.closeSync(fd) }
+}
+
 // Leftover `<file>.tmcpr.part` of a run that died: rebuild the .mcpr from it (complete records only).
 // Returns { file } when recovered, { discarded } for a temporary (never confirmed) recording, or { skipped } .
 async function recoverPart (part, defaults = {}) {
@@ -127,4 +166,4 @@ async function recoverPart (part, defaults = {}) {
   return { file, packets: n, durationMs: last, cut: buf.length - i, packs: packs.length, hadState: !!st }
 }
 
-module.exports = { McprWriter, recoverPart, writeZip }
+module.exports = { McprWriter, recoverPart, writeZip, scanPart }

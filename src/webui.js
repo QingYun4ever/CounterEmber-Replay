@@ -35,6 +35,7 @@ function startWebUI ({ port, host = '127.0.0.1', token, tokenFile = './.auth/web
     fs.createReadStream(f).pipe(res)
   }
   const recDir = () => recordingsDir || './recordings'
+  const readCheck = (f) => { try { return JSON.parse(fs.readFileSync(path.join(recDir(), f + '.check.json'), 'utf8')) } catch (e) { return null } }
   const readMeta = (f) => { try { return JSON.parse(fs.readFileSync(path.join(recDir(), f + '.json'), 'utf8')) } catch (e) { return null } }
   const clients = new Set()
   const send = (res, event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
@@ -75,7 +76,8 @@ function startWebUI ({ port, host = '127.0.0.1', token, tokenFile = './.auth/web
         const name = url.searchParams.get('name') || ''
         if (!/^[A-Za-z0-9_.+-]+\.mcpr$/.test(name) || !fs.existsSync(path.join(recDir(), name))) return json(res, 404, { error: 'not found' })
         const st = fs.statSync(path.join(recDir(), name))
-        return json(res, 200, { name, size: st.size, mtime: st.mtimeMs, meta: readMeta(name) })
+        const c = readCheck(name)
+        return json(res, 200, { name, size: st.size, mtime: st.mtimeMs, meta: readMeta(name), check: c && c.mtime === st.mtimeMs ? c : null })
       }
       if (req.method === 'GET' && url.pathname === '/api/state') return json(res, 200, getState())
       if (req.method === 'GET' && url.pathname === '/api/logs') {
@@ -92,8 +94,9 @@ function startWebUI ({ port, host = '127.0.0.1', token, tokenFile = './.auth/web
           const meta = readMeta(f)
           // the list carries a summary only (no chat), the detail page asks for the rest
           const m = meta && meta.match
-          const summary = m ? { id: m.id, mode: m.mode, map: m.map, start: m.start, end: m.end, durationMs: m.durationMs, winner: m.result && m.result.winner, rounds: (m.rounds || []).map(r => r.winner), stays: (m.stays || []).length, players: (m.players || []).length, final: !!m.end } : null
-          return { name: f, size: st.size, mtime: st.mtimeMs, match: summary, legacy: !!meta && !m }
+          const summary = m ? { id: m.id, mode: m.mode, map: m.map, start: m.start, end: m.end, durationMs: m.durationMs, winner: m.result && m.result.winner, score: m.result && m.result.score, rounds: (m.rounds || []).map(r => r.winner), stays: (m.stays || []).length, players: (m.players || []).length, final: !!m.end } : null
+          const c = readCheck(f)
+          return { name: f, size: st.size, mtime: st.mtimeMs, match: summary, legacy: !!meta && !m, check: c && c.mtime === st.mtimeMs ? { ok: c.ok, problems: c.problems } : null }
         }).sort((a, b) => b.mtime - a.mtime) : []
         return json(res, 200, files)
       }

@@ -89,7 +89,7 @@ tr.off td{color:var(--dim)}
 .scroll{max-height:340px;overflow:auto}
 .tag{display:inline-flex;align-items:center;padding:0 9px;border-radius:7px;font-size:12px;line-height:21px;background:rgba(30,41,59,.06);color:var(--fg2);white-space:nowrap}
 .tag.ct{background:var(--ct-soft);color:var(--ct)}.tag.t{background:var(--t-soft);color:var(--t)}
-.tag.ok{background:var(--ok-soft);color:var(--ok)}.tag.warn{background:var(--warn-soft);color:var(--warn)}.tag.acc{background:var(--acc-soft);color:var(--acc)}
+.tag.ok{background:var(--ok-soft);color:var(--ok)}.tag.bad{background:var(--err-soft);color:var(--err)}.tag.warn{background:var(--warn-soft);color:var(--warn)}.tag.acc{background:var(--acc-soft);color:var(--acc)}
 .c-ct{color:var(--ct)}.c-t{color:var(--t)}
 
 /* console */

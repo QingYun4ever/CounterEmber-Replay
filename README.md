@@ -129,13 +129,25 @@ appears (once per `greetCooldownMin`). Console: `greet on|off|all|list|none|<nam
 ## Recording safety
 
 - Packets stream into `<file>.tmcpr.part` with a small `<file>.tmcpr.part.json` (metadata, kept or temporary, resource
-  packs). SIGTERM / SIGINT / disconnect / an uncaught exception all seal the file before exiting; the supervisor
-  forwards its own SIGTERM to the bot and waits for it.
-- If the process still dies (SIGKILL, power loss), the next start rebuilds every kept `.part` into a normal `.mcpr`
-  (complete records only); unconfirmed temporaries are dropped. Nothing is deleted by size any more.
+  packs, and for a confirmed game what the next run needs to continue it, refreshed every 10 s).
+- One game stays one file across restarts: SIGTERM, a disconnect or a crash in the middle of a confirmed game leaves
+  the `.part` open (`[rec] suspended ...`); the supervisor starts a new run, which takes the file over
+  (`[rec] continuing ...`), goes back into that game and keeps appending (`back in the match after Ns`): the time away
+  is cut out and boss bars / tab list / teams are resynchronised, like after being sent to the lobby. This also works
+  after a hard kill (from the 10-s resume info; a record cut short is dropped) and across server switches. If the
+  bot is not back in the game within `matches.resumeWithinMin` (10) minutes, or the game is over, the file is sealed.
+- SIGINT seals everything (final stop); stopping the supervisor sends SIGINT to the bot and waits for it. Restart
+  only the bot (SIGTERM to the child) to keep a game in one file.
+- Leftovers that are not continued (too old, unconfirmed) are rebuilt into a normal `.mcpr` at the next start
+  (complete records only); unconfirmed temporaries are dropped. Nothing is deleted by size.
 - The zip is written to `<file>.zipping` and renamed, so a `.mcpr` is never half-written.
 - A match file is kept once the bot has spectated it for 7 s (the recorder checks this itself, also after rejoins).
 - Every sealed file is checked in a child process (`node src/mcprcheck.js file.mcpr`): zip, metadata, whole records,
   crc32, LoginSuccess first, configuration finished, join-game before chunks, packs present. `[rec] check ok` /
-  `[rec] CHECK FAILED` in the log.
+  `[rec] CHECK FAILED` in the log. The result is kept in `<file>.check.json` and shown on the recordings pages
+  (✓ 文件完好 / ✗ 文件有问题); files without a result (older ones, or changed since) are checked in the background at
+  startup.
+- The manual stop asks first and says what it does (a game stopped midway becomes two files).
+- Disk: the top bar warns below 3 GB free; the recordings page shows free space. `recordingsMaxGB` (off by default)
+  deletes the oldest recordings above that total.
 - `node tools/addpack.js file.mcpr <sha1>` puts a cached resource pack into a recording that lacks it.

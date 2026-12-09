@@ -10,7 +10,7 @@ const time = require('./time')
 const NOISE = [/^=== 活跃对局/, /^[0-9a-f-]{36}\s/, /\[喊话\]/, /»»»\s*\[/, /^Unknown or incomplete command/, /<--\[HERE\]/, /^(已加入对局旁观|无法加入该对局)/, /^▬+$/]
 const CORPSE = /^CEBody/ // corpses are fake players in the tab list
 const ROUND = /^回合结束！(.+?)\s*获胜（(.+?)）/
-const OVER = /^比赛结束！(.+?)\s*赢得比赛/
+const OVER = /^比赛结束！(?:(.+?)\s*赢得比赛|(双方平局))/
 const STATS_URL = /^本局战绩\s*»\s*(\S+)/
 const TEAM = /^(恐怖分子|反恐精英)$/
 // "★ Aether_nhwj  K-D-A 25-16-10  ADR 136  KAST 77%  Rating 1.63" / "... Rating 暂定 0.78 (2 回合)"
@@ -74,6 +74,28 @@ class MatchLog {
 
   flush () { if (this.cur) this.finish('program stopped') }
 
+  // The bot stops in the middle of a game whose recording continues in the next run: save the entry as it is (raw,
+  // next to the recording) instead of finishing it; restore() picks it up again.
+  suspend () {
+    const e = this.cur
+    if (!e) return
+    if (!e.file) return this.finish('program stopped')
+    this.leave('bot restarted')
+    this._save()
+    try { fs.writeFileSync(e.file + '.live.json', JSON.stringify(e)) } catch (err) { console.warn('[matchlog] ' + err.message) }
+    this.cur = null
+  }
+
+  restore (file) {
+    const f = file + '.live.json'
+    try {
+      const e = JSON.parse(fs.readFileSync(f, 'utf8'))
+      fs.unlinkSync(f)
+      if (e && e.id) { this.cur = e; return true }
+    } catch (_) {}
+    return false
+  }
+
   _off () { return this.cur && this.cur.file && this.rec.file === this.cur.file && this.rec.recording ? this.rec._now() : null }
 
   _sample () {
@@ -109,7 +131,7 @@ class MatchLog {
         changed = true
         continue
       }
-      if ((m = t.match(OVER))) { e.result = e.result || { winner: null, teams: {} }; e.result.winner = m[1]; changed = true; continue }
+      if ((m = t.match(OVER))) { e.result = e.result || { winner: null, teams: {} }; e.result.winner = m[2] ? '平局' : m[1]; changed = true; continue }
       if ((m = t.match(STATS_URL))) { e.statsUrl = m[1]; changed = true; continue }
       // anything else is a server broadcast (ads, anti-cheat kicks, account warnings): not match chat
     }
@@ -118,8 +140,32 @@ class MatchLog {
 
   _throttledSave () { if (!this._st) this._st = setTimeout(() => { this._st = null; this._save() }, 5000) }
 
-  _save () {
-    const e = this.cur
+  // A finished game whose end the bot did not see (sent to the lobby at that moment, restarted, ...): take winner,
+  // final score and player stats from the official site (imc.re) and rewrite the entry's sidecar.
+  async fillFromOfficial (e) {
+    if (!e || !e.file || (e.result && e.result.winner && e.result.score)) return
+    const stats = require('./imcstats')
+    for (const wait of [10000, 30000, 90000]) {
+      await new Promise(r => setTimeout(r, wait))
+      let m = null
+      try { m = await stats.match(e.id) } catch (_) {}
+      if (!m || m.error || m.live) continue
+      const T = { CT: '反恐精英', T: '恐怖分子' }
+      e.result = e.result || { winner: null, teams: {} }
+      if (!e.result.winner) e.result.winner = T[m.winner] || m.winner
+      e.result.score = m.score // "CT 7 : T 13"
+      e.result.official = true
+      if (!Object.keys(e.result.teams || {}).length) {
+        e.result.teams = {}
+        for (const p of m.players) (e.result.teams[T[p.team] || p.team] = e.result.teams[T[p.team] || p.team] || []).push({ name: p.name, mvp: !!p.mvp, k: p.k, d: p.d, a: p.a, adr: Math.round(p.adr || 0), kast: null, rating: p.rating, provisional: false, rounds: null })
+      }
+      this._save(e)
+      console.log(`[matchlog] ${e.id.slice(0, 8)}: result from imc.re (${e.result.winner}, ${m.score})`)
+      return
+    }
+  }
+
+  _save (e = this.cur) {
     if (!e || !e.file) return
     const out = {
       file: path.basename(e.file), timezone: 'Asia/Shanghai (UTC+8)',

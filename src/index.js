@@ -28,31 +28,54 @@ let rawChat = null
 const chatq = new (require('./chatq').ChatQueue)(bot, (t) => rawChat(t), cfg.chat || {})
 // mineflayer defines bot.chat while loading its plugins on 'inject_allowed' (a listener added before this one)
 bot.once('inject_allowed', () => { rawChat = bot.chat.bind(bot); bot.chat = (text, prio = 0) => chatq.say(text, prio) })
-// Leftovers of runs that died before sealing: rebuild them into normal .mcpr files (confirmed matches and manual
-// recordings; unconfirmed temporaries are dropped), and remove half-written zips (their .part is still there).
-;(async () => {
-  const dir = cfg.recordingsDir || './recordings'
-  let files = []
-  try { files = fs.readdirSync(dir) } catch (_) { return }
-  const { recoverPart } = require('./mcpr')
-  for (const f of files.filter(f => f.endsWith('.zipping'))) fs.unlinkSync(require('path').join(dir, f))
-  for (const f of files.filter(f => f.endsWith('.tmcpr.part'))) {
-    try {
-      const r = await recoverPart(require('path').join(dir, f), { version: cfg.version, protocol: require('minecraft-data')(cfg.version).version.version, serverName: cfg.serverName })
-      if (r.file) { console.log(`[rec] recovered ${require('path').basename(r.file)} from an unsealed run (${r.packets} packets, ${(r.durationMs / 1000).toFixed(0)}s${r.hadState ? '' : ', no state file: resource pack not included'})`); rec._check(r.file) } else console.log('[rec] dropped unconfirmed leftover ' + r.discarded)
-    } catch (e) { console.error(`[rec] could not recover ${f}: ${e.message}`) }
-  }
-})()
 // Attach immediately (sync) so no configuration packet is missed.
 const rec = new Recorder(bot._client, {
   dir: cfg.recordingsDir, serverName: cfg.serverName, version: cfg.version,
-  protocol: require('minecraft-data')(cfg.version).version.version, autoRecord: cfg.recordLobby === true, keepChunks: cfg.keepChunks !== false
+  protocol: require('minecraft-data')(cfg.version).version.version, autoRecord: cfg.recordLobby === true, keepChunks: cfg.keepChunks !== false,
+  maxBytes: cfg.recordingsMaxGB ? cfg.recordingsMaxGB * 1e9 : 0 // off unless set: delete the oldest recordings above this total
 })
 const camera = new Camera(bot)
 const mcfg = cfg.matches || {}
 const matches = new Matches(bot, { pollMs: mcfg.pollMs || 15000, auto: mcfg.autoJoin !== false, modes: mcfg.modes })
 let autoTour = mcfg.autoTour !== false
 const matchlog = new (require('./matchlog').MatchLog)({ bot, camera, rec, matches })
+// Leftovers of earlier runs. A game the last run stopped in the middle of (restart, disconnect, crash; also a hard
+// kill, from its 10-s resume info) is continued in the same file when we are back in that game within
+// matches.resumeWithinMin (10) minutes. Everything else is rebuilt into a normal .mcpr (confirmed games and manual
+// recordings; unconfirmed temporaries are dropped). Half-written zips are removed (their .part is still there).
+;(async () => {
+  const path = require('path')
+  const dir = cfg.recordingsDir || './recordings'
+  let files = []
+  try { files = fs.readdirSync(dir) } catch (_) { return }
+  const { recoverPart } = require('./mcpr')
+  for (const f of files.filter(f => f.endsWith('.zipping'))) fs.unlinkSync(path.join(dir, f))
+  const parts = files.filter(f => f.endsWith('.tmcpr.part')).map(f => {
+    let st = null
+    try { st = JSON.parse(fs.readFileSync(path.join(dir, f + '.json'), 'utf8')) } catch (_) {}
+    return { f, st }
+  })
+  const within = (mcfg.resumeWithinMin || 10) * 60000
+  const fresh = parts.filter(p => p.st && p.st.keep && p.st.resume && p.st.resume.matchId && Date.now() - p.st.resume.savedAt < within)
+    .sort((a, b) => b.st.resume.savedAt - a.st.resume.savedAt)[0]
+  if (fresh) {
+    try {
+      if (rec.adopt(path.join(dir, fresh.f), fresh.st)) {
+        matches.following = fresh.st.resume.matchId // go back into it; ends it if it is gone from the list
+        if (matchlog.restore(fresh.st.file)) console.log('[rec] match log restored')
+      } else fresh.f = null
+    } catch (e) { console.error(`[rec] cannot continue ${fresh.f}: ${e.message}; recovering it instead`); fresh.f = null }
+  }
+  for (const { f, st } of parts) {
+    if (fresh && f === fresh.f) continue
+    try {
+      const r = await recoverPart(path.join(dir, f), { version: cfg.version, protocol: require('minecraft-data')(cfg.version).version.version, serverName: cfg.serverName })
+      if (st && st.file) try { fs.unlinkSync(st.file + '.live.json') } catch (_) {}
+      if (r.file) { console.log(`[rec] recovered ${path.basename(r.file)} from an unsealed run (${r.packets} packets, ${(r.durationMs / 1000).toFixed(0)}s${r.hadState ? '' : ', no state file: resource pack not included'})`); rec._check(r.file) } else console.log('[rec] dropped unconfirmed leftover ' + r.discarded)
+    } catch (e) { console.error(`[rec] could not recover ${f}: ${e.message}`) }
+  }
+  rec.checkMissing()
+})()
 const idle = new Idle(bot, cfg.idle || {})
 const lobbyTalk = new (require('./lobbytalk').LobbyTalk)(bot, cfg.lobbyTalk || {}, { location: () => matches.location, followList: () => idle.follow })
 const llm = new (require('./llm').LLMChat)(bot, { ...cfg.llm, tools: cfg.llm?.tools === false ? null : require('./llmtools').makeTools({ matches, matchlog, rec }), onSay: () => { idle.nextChatAt = Math.max(idle.nextChatAt, Date.now() + 60000) } }, { // no random emoticon right after a reply
@@ -130,6 +153,7 @@ matches.on('left', (why) => {
 matches.on('ended', async (id, why) => {
   const entry = matchlog.cur
   matchlog.finish(why)
+  matchlog.fillFromOfficial(entry).catch(() => {})
   lobbyTalk.report(entry, why).catch(e => console.warn('[lobby] report: ' + e.message))
   const f = await rec.endMatch()
   if (f) console.log(`[rec] match ${id.slice(0, 8)} saved: ${f}`)
@@ -158,17 +182,26 @@ bot.on('error', (e) => {
 let quitting = false
 // Every way out seals the recording first (a file that is never sealed is only recovered at the next start).
 let exiting = false
-async function shutdown (why, code) {
+// final: no next run is coming soon (SIGINT, also what the supervisor sends when it stops), so seal everything.
+// Otherwise (SIGTERM = restart, disconnect, crash: the supervisor starts a new run) a game in progress is left open
+// and continued in the same file by the next run.
+async function shutdown (why, code, final = false) {
   if (exiting) return
   exiting = true
   console.log(`[bot] ${why}: saving the recording before exit`)
   setTimeout(() => { console.error('[bot] saving took too long; exiting (the .part is recovered at the next start)'); process.exit(code) }, 25000).unref()
-  try { matchlog.flush(); await rec.stop({ keepAll: quitting }) } catch (e) { console.error('[rec] stop failed: ' + e.message) }
+  try {
+    if (quitting) { matchlog.flush(); await rec.stop({ keepAll: true }) } else if (final) { matchlog.flush(); await rec.stop({ keepAll: false }) } else {
+      // in the middle of a game: leave it open for the next run (same file); anything else is sealed
+      if (rec.recording && rec.matchId && rec.keep) matchlog.suspend(); else matchlog.flush()
+      await rec.suspend()
+    }
+  } catch (e) { console.error('[rec] stop failed: ' + e.message) }
   process.exit(code)
 }
 bot.on('end', (r) => { console.log('[end]', r); shutdown('disconnected', quitting ? 0 : 1) }) // non-zero: src/supervisor.js reconnects
 process.on('SIGTERM', () => shutdown('SIGTERM', 143)) // the supervisor restarts on any non-zero code
-process.on('SIGINT', () => shutdown('SIGINT', 130))
+process.on('SIGINT', () => shutdown('SIGINT', 130, true))
 process.on('uncaughtException', (e) => { console.error('[crash] ' + (e && e.stack ? e.stack : e)); shutdown('crash', 1) })
 process.on('unhandledRejection', (e) => { console.error('[crash] unhandled rejection: ' + (e && e.stack ? e.stack : e)) }) // logged, not fatal
 rec.on('confirmed', () => matchlog.bind())
@@ -283,6 +316,7 @@ const getState = () => ({
   now: Date.now(), uptimeMs: Date.now() - startedAt, host: cfg.host, username: bot.username,
   bot: { state: bot._client.state, gm: bot.game?.gameMode || null, dim: bot.game?.dimension || null, pos: bot.entity ? [bot.entity.position.x, bot.entity.position.y, bot.entity.position.z].map(v => Math.round(v)) : null, players: Object.keys(bot.players).length },
   rec: rec.info(),
+  disk: rec.disk(),
   matchlog: matchlog.info(),
   matches: { following: matches.following, location: matches.location, modes: matches.modes, list: matches.list.map(m => ({ ...m, wanted: matches.wanted(m) })), current: matches.current, polling: matches.polling, pollMs: matches.pollMs, auto: matches.auto, autoTour, lastRefresh: matches.lastRefresh },
   idle: idle.info(),

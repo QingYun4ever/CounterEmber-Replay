@@ -8,13 +8,18 @@ const _dtf = new Intl.DateTimeFormat('zh-CN', { timeZone: TZ, hour12: false, yea
 const fmtTime = (ms) => { const o = {}; _dtf.formatToParts(new Date(ms)).forEach(p => { o[p.type] = p.value }); return `${o.year}-${o.month}-${o.day} ${o.hour === '24' ? '00' : o.hour}:${o.minute}:${o.second}` }
 const fmtClock = (ms) => fmtTime(ms).slice(11)
 const fmtDur = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); const h = Math.floor(s / 3600); return `${h ? h + ':' : ''}${String(Math.floor(s / 60) % 60).padStart(h ? 2 : 1, '0')}:${String(s % 60).padStart(2, '0')}` }
-const fmtSize = (b) => b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.round(b / 1024) + ' KB'
+const fmtSize = (b) => b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.round(b / 1024) + ' KB'
 const TEAMS = { 反恐精英: 'ct', 恐怖分子: 't' }
 
 async function cmd (line) {
   const r = await fetch('/api/cmd', { method: 'POST', headers: { 'content-type': 'application/json', 'x-ui': '1' }, body: JSON.stringify({ line }) })
   return r.json()
 }
+
+// result of the structural check of a recording (src/mcprcheck.js): file complete and readable, header present
+const checkTag = (c) => !c ? '<span class="tag" title="还没检查">检查中…</span>'
+  : c.ok ? '<span class="tag ok" title="能解压、开头完整（登录包、配置、进服包）、记录完整、校验值正确、资源包齐全">✓ 文件完好</span>'
+    : `<span class="tag bad" title="${esc((c.problems || []).join('\n'))}">✗ 文件有问题</span>`
 
 // Before ending a recording by hand: say which one and what stopping does (a game stopped midway becomes two files).
 async function confirmStopRec () {
@@ -49,6 +54,8 @@ function renderTopbar (s) {
     `<span class="pill ${s.matches.location === 'match' ? 'acc' : ''}">${LOC[s.matches.location] || esc(s.matches.location)}</span>`,
     r.recording ? `<span class="pill ${r.paused ? 'paused' : 'rec'}">${r.paused ? '⏸ 暂停' : '● 录制'} ${fmtDur(r.durationMs)}</span>` : '<span class="pill">未录制</span>'
   ]
+  const d = s.disk
+  if (d && d.free != null && d.free < 3e9) pills.push(`<span class="pill bad" title="录像共 ${fmtSize(d.recBytes)}，${d.files} 个文件">磁盘只剩 ${(d.free / 1e9).toFixed(1)} GB</span>`)
   setHtml('tb-pills', pills.join(''))
 }
 

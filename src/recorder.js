@@ -2,7 +2,7 @@
 const fs = require('fs')
 const EventEmitter = require('events')
 const path = require('path')
-const { McprWriter } = require('./mcpr')
+const { McprWriter, scanPart } = require('./mcpr')
 const { downloadPack } = require('./packs')
 const { BossBars } = require('./bossbar')
 const { TabState } = require('./tabstate')
@@ -27,14 +27,20 @@ const LOBBY_WORLD = 'minecraft:overworld'
 const worldOf = (d) => { const w = (d && d.worldState) || d || {}; return w.name || String(w.dimension) } // match worlds are minecraft:ce_pool_N, the lobby minecraft:overworld
 
 // Packets that bring a viewer from the state it had when we left (`was`) to the current one (epoch e).
+// Everything in either set is removed first (after a hard kill `was` can be up to 10 s old; removing an unknown bar,
+// tab entry or team is harmless for the client, adding a team that already exists is not wanted), then re-added.
 function resync (version, was, e) {
   const ser = require('./bossbar').serializer(version)
   const out = []
-  for (const id of was.bars) out.push(ser.createPacketBuffer({ name: 'boss_bar', params: { entityUUID: id, action: 1 } }))
-  if (was.players.length) out.push(ser.createPacketBuffer({ name: 'player_remove', params: { players: was.players } }))
-  for (const t of was.teams) out.push(ser.createPacketBuffer({ name: 'teams', params: { team: t, mode: 1 } }))
+  const bars = new Set([...was.bars, ...e.bars.bars.keys()])
+  const players = [...new Set([...was.players, ...e.tab.players.keys()])]
+  const teams = new Set([...was.teams, ...e.tab.teams.keys()])
+  for (const id of bars) out.push(ser.createPacketBuffer({ name: 'boss_bar', params: { entityUUID: id, action: 1 } }))
+  if (players.length) out.push(ser.createPacketBuffer({ name: 'player_remove', params: { players } }))
+  for (const t of teams) out.push(ser.createPacketBuffer({ name: 'teams', params: { team: t, mode: 1 } }))
   return out.concat(e.bars.snapshot(), e.tab.snapshot())
 }
+const idsOf = (e) => ({ bars: [...e.bars.bars.keys()], players: [...e.tab.players.keys()], teams: [...e.tab.teams.keys()] })
 
 class Recorder extends EventEmitter {
   constructor (client, opts) {
@@ -57,6 +63,10 @@ class Recorder extends EventEmitter {
     this.file = null
     this._des = {}
     this.trimmed = {}
+    this.filePacks = [] // resource packs of the connection the current file started in (written into the file)
+    this.matchLabel = null
+    // a confirmed game: keep what the next run needs to continue this file up to date (survives a hard kill)
+    setInterval(() => this._saveResume(), 10000).unref()
     client.on('packet', (data, meta, buf, full) => this._onPacket(data, meta, buf, full))
     client.on('state', (n) => { if (n === 'configuration') this._onConfigStart() })
   }
@@ -70,8 +80,15 @@ class Recorder extends EventEmitter {
     const old = this.epoch
     this.epoch = this._freshEpoch()
     this.follow = null
+    if (this.writer && this.matchId && this._keep) {
+      // in a confirmed game: pause like being sent to the lobby; the same file continues when we are back in this
+      // game (index.js gives up after a while and seals it)
+      if (!this.paused) { this.inMatchSince = 0; this.paused = { at: Date.now(), ...idsOf(old) }; this._saveResume(); console.log('[rec] server switch during the game; recording paused until we are back in it') }
+      if (this.want || this.opts.autoRecord) this._pendingAuto = true
+      return
+    }
     // Server switch: seal the current file (discarded unless kept) and begin a fresh, complete one.
-    if (this.writer) this._seal(old.packs).catch(console.error)
+    if (this.writer) this._seal().catch(console.error)
     if (this.want || this.opts.autoRecord) this._pendingAuto = true
   }
 
@@ -157,6 +174,7 @@ class Recorder extends EventEmitter {
       .then((m) => { rec.result = m; if (data.hash && data.hash.toLowerCase() !== m.sha1) console.warn(`[pack] sha1 differs from server hash (${data.hash} vs ${m.sha1})`); console.log(`[pack] ${requestId} downloaded ${m.sha1} ${(m.size / 1048576).toFixed(1)}MB`); return m })
       .catch((err) => { console.warn(`[pack] ${requestId} download failed: ${err.message}`); return null })
     e.packs.push(rec)
+    this._attachPack(rec)
     const vi = (b, o) => { let v = 0; let sh = 0; let k = o; for (;;) { const c = b[k++]; v |= (c & 0x7f) << sh; sh += 7; if (!(c & 0x80)) return [v, k] } }
     const [, afterId] = vi(buf, 0)
     const uuid = buf.subarray(afterId, afterId + 16)
@@ -167,13 +185,19 @@ class Recorder extends EventEmitter {
     return Buffer.concat([buf.subarray(0, afterId), uuid, Buffer.from([url.length]), url, Buffer.from([0]), rest])
   }
 
+  // a pack of the current file goes into the recovery state as soon as it is downloaded (a suspended or hard-killed
+  // file is continued or rebuilt from that state)
+  _attachPack (rec) {
+    rec.promise.then((m) => { if (m && this.writer && this.filePacks.includes(rec)) this.writer.addResourcePack(rec.requestId, m.sha1, m.file) })
+  }
+
   // withLiveConfig=true: config packets are arriving right now, so they are written live, not as prefix.
   start (label = 'rec', live = false) {
     if (this.writer) return null
     try {
       const st = fs.statfsSync(this.opts.dir)
       const free = st.bavail * st.bsize
-      if (free < 2e9) console.warn(`[rec] WARNING: only ${(free / 1e9).toFixed(1)} GB free in ${this.opts.dir}`)
+      if (free < 3e9) console.warn(`[rec] WARNING: only ${(free / 1e9).toFixed(1)} GB free in ${this.opts.dir}${this.opts.maxBytes ? '' : ' (set recordingsMaxGB in config.json to delete the oldest recordings automatically)'}`)
     } catch (_) {}
     const stamp = require('./time').stamp()
     let file = path.join(this.opts.dir, `${stamp}_${label}.mcpr`)
@@ -192,6 +216,8 @@ class Recorder extends EventEmitter {
       players: []
     })
     this.keep = this.want
+    this.filePacks = this.epoch.packs
+    for (const p of this.filePacks) this._attachPack(p)
     this.t0 = Date.now()
     this.pausedTotal = 0
     this.paused = null
@@ -233,14 +259,65 @@ class Recorder extends EventEmitter {
     if (!this.writer || !this.matchId || this._keep) return
     this.keep = true
     console.log(`[rec] recording match ${this.matchId.slice(0, 8)} -> ${path.basename(this.file)}`)
+    this._saveResume()
     this.emit('confirmed', this.file, this.matchId)
+  }
+
+  // ---- continuing a game across runs ----
+
+  _resumeInfo () {
+    return {
+      matchId: this.matchId, label: this.matchLabel, savedAt: Date.now(), t: this._now(),
+      ids: this.paused ? { bars: this.paused.bars, players: this.paused.players, teams: this.paused.teams } : idsOf(this.epoch),
+      markers: this.markers
+    }
+  }
+
+  _saveResume () { if (this.writer && this.matchId && this._keep) this.writer.setResume(this._resumeInfo()) }
+
+  // Shutdown in the middle of a confirmed game: do not seal; flush the .part and leave it with resume info for the
+  // next run (adopt). Anything else is sealed as before (stop with keepAll false).
+  async suspend () {
+    if (!this.writer || !this.matchId || !this._keep) return this.stop({ keepAll: false })
+    const w = this.writer
+    w.setResume({ ...this._resumeInfo(), suspended: true })
+    const at = this._now()
+    this.writer = null; this.matchId = null; this.paused = null; this._keep = false; this.want = false; this._pendingAuto = false
+    await w.close()
+    console.log(`[rec] suspended ${path.basename(w.file)} at ${(at / 1000).toFixed(1)}s (${w.count} packets): it continues in the same file if the next run is back in this game soon`)
+    return w.file
+  }
+
+  // Next run: continue a suspended (or hard-killed) game file. It starts paused, as if we were in the lobby; the
+  // respawn into that game's world resumes it (gap cut out, boss bars / tab / teams resynchronised).
+  adopt (part, st) {
+    if (this.writer || !st || !st.resume || !st.resume.matchId) return false
+    const scan = scanPart(part)
+    if (scan.count < 5) return false
+    const r = st.resume
+    this.writer = new McprWriter(st.file, st.meta, { ...scan, packs: st.packs || [] })
+    this.file = st.file
+    this._keep = true
+    this.filePacks = [] // its packs are in the state already
+    this.t0 = Date.now() - scan.lastTime
+    this.pausedTotal = 0
+    this.paused = { at: Date.now(), bars: (r.ids && r.ids.bars) || [], players: (r.ids && r.ids.players) || [], teams: (r.ids && r.ids.teams) || [] }
+    this.matchId = r.matchId
+    this.matchLabel = r.label
+    this.follow = { id: r.matchId, label: r.label }
+    this.inMatchSince = 0
+    this.markers = r.markers || []
+    this.mark('bot restarted')
+    this.writer.setResume(this._resumeInfo())
+    console.log(`[rec] continuing ${path.basename(st.file)} from ${(scan.lastTime / 1000).toFixed(1)}s (${scan.count} packets${scan.cut ? `, ${scan.cut} bytes of a cut record dropped` : ''}) once we are back in match ${r.matchId.slice(0, 8)}`)
+    return true
   }
 
   // index.js: the match is over (or we gave up on it). Seals the file (kept if confirmed).
   async endMatch () {
     this.follow = null
     if (!this.writer || !this.matchId) return null
-    return this._seal(this.epoch.packs)
+    return this._seal()
   }
 
   // world change while following a match. Returns true if the respawn was consumed (written as part of a prefix).
@@ -263,16 +340,18 @@ class Recorder extends EventEmitter {
         console.log(`[rec] back in the match after ${Math.round(gap / 1000)}s; gap cut out of ${path.basename(this.file)}`)
         return true
       }
-      if (this.writer) this._seal(e.packs).catch(console.error) // another match (or a manual recording)
+      if (this.writer) this._seal().catch(console.error) // another match (or a manual recording)
       this.start(this.follow.label, false) // prefix ends with this respawn
       this.keep = false
       this.matchId = this.follow.id
+      this.matchLabel = this.follow.label
       this.inMatchSince = Date.now()
       return true
     }
     if (this.writer && this.matchId && !this.paused) {
       this.inMatchSince = 0
-      this.paused = { at: Date.now(), bars: [...e.bars.bars.keys()], players: [...e.tab.players.keys()], teams: [...e.tab.teams.keys()] }
+      this.paused = { at: Date.now(), ...idsOf(e) }
+      this._saveResume()
       console.log('[rec] sent back to the lobby; recording paused until we rejoin the match')
     }
     return false
@@ -304,11 +383,13 @@ class Recorder extends EventEmitter {
     this._pendingAuto = false
     if (!this.writer) return null
     this.keep = keepAll || this._keep || (manual && !this.matchId)
-    return this._seal(this.epoch.packs)
+    return this._seal()
   }
 
-  async _seal (packs = []) {
+  async _seal () {
     if (!this.writer) return null
+    const packs = this.filePacks
+    this.filePacks = []
     this.part++
     const w = this.writer
     this.writer = null
@@ -329,18 +410,83 @@ class Recorder extends EventEmitter {
     if (!keep) { fs.unlink(f, () => {}); console.log('[rec] discarded temporary', path.basename(f)); return null }
     console.log('[rec] saved', f, `(${w.count} packets, ${(w.lastTime / 1000).toFixed(1)}s)`)
     this._check(f)
+    this._disk = null
+    this._cleanup()
     return f
   }
 
-  // structural check in a child process (reading a big zip would stall the connection)
-  _check (f) {
-    require('child_process').execFile(process.execPath, [path.join(__dirname, 'mcprcheck.js'), f], { timeout: 120000 }, (err, out) => {
+  // Structural check in a child process (reading a big zip would stall the connection), one file at a time. The
+  // result goes next to the file (<file>.check.json) for the recordings pages.
+  _check (f, quiet = false) {
+    (this._checkQ || (this._checkQ = [])).push({ f, quiet })
+    if (!this._checking) this._nextCheck()
+  }
+
+  _nextCheck () {
+    const job = this._checkQ.shift()
+    if (!job) { this._checking = false; return }
+    this._checking = true
+    const { f, quiet } = job
+    require('child_process').execFile(process.execPath, [path.join(__dirname, 'mcprcheck.js'), f], { timeout: 300000, maxBuffer: 1 << 20 }, (err, out) => {
       let r = null
       try { r = JSON.parse(String(out).trim().split('\n').pop()) } catch (_) {}
-      if (r && r.ok) console.log(`[rec] check ok: ${path.basename(f)} (${r.packets} packets, ${(r.durationMs / 1000).toFixed(0)}s, ${r.packs} pack)`)
-      else console.error(`[rec] CHECK FAILED: ${path.basename(f)}: ${r ? r.problems.join('; ') : (err && err.message)}`)
+      if (!r) r = { ok: false, problems: ['check did not run: ' + (err && err.message)] }
+      if (r.ok) { if (!quiet) console.log(`[rec] check ok: ${path.basename(f)} (${r.packets} packets, ${(r.durationMs / 1000).toFixed(0)}s, ${r.packs} pack)`) } else console.error(`[rec] CHECK FAILED: ${path.basename(f)}: ${r.problems.join('; ')}`)
+      if (fs.existsSync(f)) {
+        const out = { ok: r.ok, problems: r.problems || [], packets: r.packets, durationMs: r.durationMs, packs: r.packs, checkedAt: Date.now(), mtime: fs.statSync(f).mtimeMs }
+        try { fs.writeFileSync(f + '.check.json', JSON.stringify(out)) } catch (_) {}
+      }
       this.emit('checked', f, r)
+      this._nextCheck()
     })
+  }
+
+  // free space on the recordings disk and what the recordings take (cached for a minute: state is polled every second)
+  disk () {
+    if (this._disk && Date.now() - this._disk.at < 60000) return this._disk
+    const d = { at: Date.now(), free: null, total: null, recBytes: 0, files: 0, maxBytes: this.opts.maxBytes || 0 }
+    try { const st = fs.statfsSync(this.opts.dir); d.free = st.bavail * st.bsize; d.total = st.blocks * st.bsize } catch (_) {}
+    try {
+      for (const name of fs.readdirSync(this.opts.dir)) {
+        try { d.recBytes += fs.statSync(path.join(this.opts.dir, name)).size } catch (_) {}
+        if (name.endsWith('.mcpr')) d.files++
+      }
+    } catch (_) {}
+    this._disk = d
+    return d
+  }
+
+  // recordingsMaxGB set: delete the oldest recordings (and their sidecars) until the total is below it; the newest
+  // file is never deleted. Off by default.
+  _cleanup () {
+    const max = this.opts.maxBytes
+    if (!max) return
+    let list
+    try {
+      list = fs.readdirSync(this.opts.dir).filter(n => n.endsWith('.mcpr')).map(n => { const f = path.join(this.opts.dir, n); const st = fs.statSync(f); return { f, size: st.size, mtime: st.mtimeMs } }).sort((a, b) => a.mtime - b.mtime)
+    } catch (_) { return }
+    let total = list.reduce((a, x) => a + x.size, 0)
+    while (total > max && list.length > 1) {
+      const x = list.shift()
+      for (const g of [x.f, x.f + '.json', x.f + '.check.json']) { try { fs.unlinkSync(g) } catch (_) {} }
+      total -= x.size
+      console.log(`[rec] disk limit ${(max / 1e9).toFixed(1)} GB: deleted the oldest recording ${path.basename(x.f)} (${(x.size / 1e6).toFixed(0)} MB)`)
+    }
+    this._disk = null
+  }
+
+  // check every recording that has no result yet (older files, or changed since: e.g. a pack added by tools/addpack)
+  checkMissing () {
+    let n = 0
+    try {
+      for (const name of fs.readdirSync(this.opts.dir).filter(x => x.endsWith('.mcpr'))) {
+        const f = path.join(this.opts.dir, name)
+        let c = null
+        try { c = JSON.parse(fs.readFileSync(f + '.check.json', 'utf8')) } catch (_) {}
+        if (!c || c.mtime !== fs.statSync(f).mtimeMs) { this._check(f, true); n++ }
+      }
+    } catch (_) {}
+    if (n) console.log(`[rec] checking ${n} recording(s) without a check result in the background`)
   }
 }
 

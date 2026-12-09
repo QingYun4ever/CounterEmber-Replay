@@ -26,14 +26,16 @@ const day = (f) => (f.match && f.match.start ? f.match.start : fmtTime(f.mtime))
 function card (f) {
   const m = f.match
   const n = encodeURIComponent(f.name)
-  const ct = m.rounds.filter(w => TEAMS[w] === 'ct').length
-  const t = m.rounds.filter(w => TEAMS[w] === 't').length
-  const win = m.winner ? `<span class="tag ${TEAMS[m.winner] || ''}">${esc(m.winner)} 胜</span>` : (m.final ? '<span class="tag">未录到结算</span>' : '<span class="tag acc">进行中</span>')
+  const fin = (m.score || '').match(/CT (\d+) : T (\d+)/) // official final score
+  const ct = fin ? +fin[1] : m.rounds.filter(w => TEAMS[w] === 'ct').length
+  const t = fin ? +fin[2] : m.rounds.filter(w => TEAMS[w] === 't').length
+  const win = m.winner === '平局' ? '<span class="tag">平局</span>' : m.winner ? `<span class="tag ${TEAMS[m.winner] || ''}">${esc(m.winner)} 胜</span>` : (m.final ? '<span class="tag">未录到结算</span>' : '<span class="tag acc">进行中</span>')
   return `<a class="glass recc" href="/recordings/${n}" style="color:inherit;text-decoration:none">
     <div class="t1"><span class="map">${esc(m.map || '?')}</span>${m.mode === 'bomb_defusal' ? '<span class="tag t">爆破</span>' : ''}<span class="grow"></span>${win}</div>
-    <div class="t1"><span class="sc"><span class="c-ct">${ct}</span> : <span class="c-t">${t}</span></span><span class="hint">录到 ${m.rounds.length} 个回合</span></div>
+    <div class="t1"><span class="sc"><span class="c-ct">${ct}</span> : <span class="c-t">${t}</span></span><span class="hint">${fin ? `最终比分 · 录到 ${m.rounds.length} 个回合` : `录到 ${m.rounds.length} 个回合`}</span></div>
     ${m.rounds.length ? `<div class="bar">${m.rounds.map(w => `<i class="${TEAMS[w] || ''}"></i>`).join('')}</div>` : ''}
     <div class="meta"><span>${esc((m.start || '').slice(11, 16))} – ${esc((m.end || '').slice(11, 16) || '…')}</span><span>${fmtDur(m.durationMs || 0)}</span><span>${m.players} 名玩家</span><span>${fmtSize(f.size)}</span></div>
+    <div class="t1">${checkTag(f.check)}</div>
     <div class="acts" onclick="event.preventDefault()"><button class="sm pri" onclick="location.href='/api/rec/${n}'">下载 .mcpr</button><button class="sm" onclick="location.href='/recordings/${n}'">详情</button></div>
   </a>`
 }
@@ -45,10 +47,18 @@ function render () {
   const days = [...new Set(ms.map(day))]
   setHtml('list', ms.length ? days.map(d => `<div class="day">${d}</div><div class="recs">${ms.filter(f => day(f) === d).map(card).join('')}</div>`).join('') : '<div class="glass empty" style="margin-top:14px">还没有对局录像</div>')
   $('legacy-box').hidden = !other.length
-  setHtml('legacy', other.map(f => `<tr><td class="mono">${esc(f.name)}</td><td class="hint">${fmtSize(f.size)}</td><td class="hint">${fmtTime(f.mtime)}</td><td style="text-align:right"><a class="btn sm" href="/api/rec/${encodeURIComponent(f.name)}">下载</a></td></tr>`).join(''))
-  setHtml('sum', `${ms.length} 场对局 · ${other.length} 个其他文件 · 共 ${fmtSize(files.reduce((a, f) => a + f.size, 0))}`)
+  setHtml('legacy', other.map(f => `<tr><td class="mono">${esc(f.name)}</td><td>${checkTag(f.check)}</td><td class="hint">${fmtSize(f.size)}</td><td class="hint">${fmtTime(f.mtime)}</td><td style="text-align:right"><a class="btn sm" href="/api/rec/${encodeURIComponent(f.name)}">下载</a></td></tr>`).join(''))
+  const d = disk
+  setHtml('sum', `${ms.length} 场对局 · ${other.length} 个其他文件 · 共 ${fmtSize(files.reduce((a, f) => a + f.size, 0))}` +
+    (d && d.free != null ? ` · 磁盘剩余 <span style="color:${d.free < 3e9 ? 'var(--err)' : 'inherit'}">${fmtSize(d.free)}</span>${d.maxBytes ? `（超过 ${fmtSize(d.maxBytes)} 自动删最旧的）` : ''}` : '') +
+    ` · ${files.filter(f => f.check && !f.check.ok).length ? `<span style="color:var(--err)">${files.filter(f => f.check && !f.check.ok).length} 个文件有问题</span>` : `${files.filter(f => f.check && f.check.ok).length}/${files.length} 已检查完好`}`)
 }
-async function load () { files = await (await fetch('/api/recordings')).json(); render() }
+let disk = null
+async function load () {
+  files = await (await fetch('/api/recordings')).json()
+  try { disk = (await (await fetch('/api/state')).json()).disk } catch (_) {}
+  render()
+}
 $('q').oninput = render
 load(); setInterval(load, 30000)
 live()
