@@ -89,6 +89,17 @@ sprints when far, hops up steps, stops at drops it would not take). Overrides wa
 While wandering or following in the lobby the bot says a random emoticon (UwU, OvO, QwQ, ...) every 90–240 s
 (`idle.chat`, `idle.emotes`, `idle.chatEverySec: [min, max]`). Console: `emote on|off|now`.
 
+Head and eyes: the head turns smoothly toward what it looks at (no snapping). Walking alone it looks ahead and a bit
+down with a short glance to the side every few seconds; standing alone it looks around slowly. A player within
+`idle.watchRange` (10) blocks gets watched also while walking: the bot strafes or walks backwards so its head stays on
+them (not when they are behind it).
+
+Poses (GSit, the server has `/sit /lay /layback /bellyflop /crawl /spin`): every `idle.poseEverySec` ([90, 300]) s,
+while standing around or when the followed player has stood next to it for 8 s, the bot strikes a pose for
+`idle.poseHoldSec` ([8, 30]) s, then gets up (sneak; `/crawl` again for crawling). It also flops down in front of a
+player it stares at now and then; the double sneak tap while staring makes GSit start crawling on its own.
+Console: `pose on|off|now|stand|sit|lay|bellyflop|crawl|layback|spin [seconds]`.
+
 ## LLM chat (catgirl PaperNotFound)
 
 Player chat lines go into a rolling context (`llm.contextSize`, default 40); a line that mentions the bot (`paper`,

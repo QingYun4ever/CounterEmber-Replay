@@ -226,6 +226,14 @@ const commands = {
     if (a) idle.chat = a !== 'off'
     return `lobby emotes: ${idle.chat} (every ${idle.chatEvery[0]}-${idle.chatEvery[1]} s; ${idle.emotes.join(' ')})`
   },
+  // GSit poses: pose on|off|now|stand|sit|lay|bellyflop|crawl|layback|spin [seconds]
+  pose: (a) => {
+    const [w, sec] = (a || '').split(/\s+/)
+    if (w === 'on' || w === 'off') { idle.poses = w === 'on'; if (!idle.poses) idle.standUp('turned off') }
+    else if (w === 'stand') idle.standUp('asked')
+    else if (w) return idle.startPose(w === 'now' ? null : w, sec ? +sec * 1000 : 0)
+    return idle.info()
+  },
   scare: (a) => { idle.scare = a !== 'off'; return `scare players (approach and stare): ${idle.scare}` },
   autotour: (a) => { autoTour = a !== 'off'; return `auto tour: ${autoTour}` },
   // Brigadier tree the server sent: `cmds ce game` lists what can follow /ce game (the server does not answer tab-complete)

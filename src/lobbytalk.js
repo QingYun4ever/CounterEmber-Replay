@@ -51,9 +51,9 @@ class LobbyTalk {
   // e: the match log entry of the game that just ended (before it is cleared)
   async report (e, why) {
     if (!this.results || !e || why !== 'game over') return
-    // wait to be back in the lobby (the server sends everyone there after the scoreboard)
-    for (let i = 0; i < 60 && this.location() !== 'lobby'; i++) await sleep(1000)
-    if (this.location() !== 'lobby') return
+    // wait to be back in the lobby (the server sends everyone there after the scoreboard); when games follow each
+    // other the bot is spectating the next one within seconds: then say it from there (spectators can chat too)
+    for (let i = 0; i < 15 && this.location() !== 'lobby'; i++) await sleep(1000)
     await sleep(3000)
     let line = null
     const id = (e.statsUrl || '').split('/').pop() || e.id
@@ -65,7 +65,7 @@ class LobbyTalk {
       } catch (_) {}
     }
     if (!line) line = this._lineLocal(e)
-    if (!line || this.location() !== 'lobby') return
+    if (!line) return
     this.stats.reports++
     console.log(`[lobby] result: ${line}`)
     this.bot.chat(line, 1)
