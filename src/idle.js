@@ -1,7 +1,7 @@
 'use strict'
 // Lobby behaviour so the bot does not just stand there: wander randomly (never off an edge, never far from where it
 // started), keep an eye on nearby players (also while walking: strafe so the head can stay on them), sometimes strike a
-// GSit pose (/sit /lay /bellyflop /crawl ...) for a while, and optionally "scare" them: walk up close, stare,
+// lying-down pose for a while (GSit: /bellyflop, or crawling started by a double sneak tap), and optionally "scare" them: walk up close, stare,
 // crouch/jump a little, then back off.
 // Only active in a normal game mode (the lobby); spectator = in a match = the camera takes over.
 const { Vec3 } = require('vec3')
@@ -18,12 +18,13 @@ function isRealPlayer (bot, e) {
 
 const rnd = (a, b) => a + Math.random() * (b - a)
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a))
-// GSit commands with weights; the server has them all (gsit:sit, lay, layback, bellyflop, crawl, spin)
-const POSES = { sit: 5, lay: 3, bellyflop: 3, crawl: 2, layback: 1, spin: 0.3 }
+// Lying face down only (the owner does not want sitting or lying on the back): GSit /bellyflop, and crawling, which
+// GSit starts when you tap sneak twice quickly (that is how the bot first ended up "lying down").
+const POSES = { bellyflop: 1, crawl: 1 }
 const pickPose = (w = POSES) => {
   let r = Math.random() * Object.values(w).reduce((a, b) => a + b, 0)
   for (const [k, v] of Object.entries(w)) { if ((r -= v) < 0) return k }
-  return 'sit'
+  return 'bellyflop'
 }
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)]
 
@@ -70,6 +71,16 @@ class Idle {
     this.glance = null // a short look to the side while walking
     this.nextGazeAt = 0
     bot.on('physicsTick', () => { try { this._steer() } catch (e) {} })
+    // our own pose as the server sees it (metadata index 6): 'swimming' = crawling / lying flat
+    this.mcPose = 'standing'
+    const POSE_NAMES = ['standing', 'fall_flying', 'sleeping', 'swimming', 'spin_attack', 'crouching', 'long_jumping', 'dying']
+    bot._client.on('entity_metadata', (p) => {
+      if (!bot.entity || p.entityId !== bot.entity.id) return
+      const m = (p.metadata || []).find(x => x.key === 6)
+      if (!m) return
+      const v = typeof m.value === 'number' ? POSE_NAMES[m.value] || String(m.value) : String(m.value)
+      if (v !== this.mcPose) { this.mcPose = v; if (v !== 'crouching' && v !== 'standing') console.log(`[idle] server says our pose is ${v}`) }
+    })
     // The join check ("do not move") must be over before we start moving.
     bot.on('login', () => { this.readyAt = Date.now() + 12000; this.anchor = null; this.nextChatAt = 0; this.pose = null; this.nextPoseAt = 0 })
     bot.on('message', (m) => {
@@ -99,7 +110,19 @@ class Idle {
     this.bot.chat(e)
   }
 
-  // Strike a GSit pose (server command, bypasses the chat queue) and hold it for a while.
+  // two quick sneak taps: GSit's double-sneak starts crawling
+  _doubleSneak () {
+    const b = this.bot
+    b.setControlState('sneak', true); setTimeout(() => b.setControlState('sneak', false), 150)
+    setTimeout(() => { b.setControlState('sneak', true); setTimeout(() => b.setControlState('sneak', false), 150) }, 350)
+  }
+
+  _sendPose (name) {
+    if (this.pose !== name || !this._inLobby()) return
+    if (name === 'crawl') this._doubleSneak(); else this.bot.chat('/' + name)
+  }
+
+  // Lie down (GSit) and stay down for a while.
   startPose (name, holdMs) {
     if (!this._inLobby()) return 'not in the lobby'
     const switching = !!this.pose
@@ -110,22 +133,21 @@ class Idle {
     this.poseUntil = Date.now() + (holdMs || 1000 * rnd(this.poseHold[0], this.poseHold[1]))
     this.nextPoseAt = Date.now() + 1000 * rnd(this.poseEvery[0], this.poseEvery[1])
     // GSit refuses a new pose right after getting up ("You can't pose right now!"): give it a moment
-    if (switching) setTimeout(() => { if (this.pose === name && this._inLobby()) this.bot.chat('/' + name) }, 3000)
-    else this.bot.chat('/' + name)
-    console.log(`[idle] pose /${name} for ${Math.round((this.poseUntil - Date.now()) / 1000)}s`)
+    if (switching) setTimeout(() => this._sendPose(name), 3000); else this._sendPose(name)
+    console.log(`[idle] pose ${name} for ${Math.round((this.poseUntil - Date.now()) / 1000)}s`)
     return 'pose ' + name
   }
 
-  // GSit: sneaking gets you up from sit/lay/bellyflop/spin; /crawl toggles crawling
+  // GSit: one sneak press gets you up (bellyflop and crawl); if we are still crawling after that, /crawl toggles it off
   standUp (why = 'done') {
     if (!this.pose) return
     const b = this.bot
     const p = this.pose
     this.pose = null; this.poseUntil = 0
     if (!this._inLobby()) return // teleported away: the pose is gone anyway
-    if (p === 'crawl') b.chat('/crawl')
-    else { b.setControlState('sneak', true); setTimeout(() => b.setControlState('sneak', false), 300) }
-    console.log(`[idle] stand up from /${p} (${why})`)
+    b.setControlState('sneak', true); setTimeout(() => b.setControlState('sneak', false), 300)
+    if (p === 'crawl') setTimeout(() => { if (!this.pose && this.mcPose === 'swimming' && this._inLobby()) { console.log('[idle] still crawling -> /crawl'); b.chat('/crawl') } }, 1500)
+    console.log(`[idle] stand up from ${p} (${why})`)
   }
 
   _maybePose (near) {
@@ -133,21 +155,20 @@ class Idle {
     const now = Date.now()
     if (!this.nextPoseAt) { this.nextPoseAt = now + 1000 * rnd(30, this.poseEvery[0]); return false }
     if (now < this.nextPoseAt) return false
-    // with someone close by, sitting next to them or lying at their feet is cuter than spinning
-    this.startPose(near && near.d < 6 ? pickPose({ sit: 5, lay: 3, bellyflop: 3, crawl: 1 }) : null)
+    // (someone close by or not: lie down where we are)
+    this.startPose(null)
     return true
   }
 
   _holdPose (near) {
     if (Date.now() > this.poseUntil) return this.standUp()
-    if (this.pose === 'spin') return
-    if (near) this._lookAt(near.e) // the head still turns while sitting or lying
+    if (near) this._lookAt(near.e) // the head still turns while lying down
     else this._lookAround(Math.PI)
   }
 
   // ---- head and feet ----
 
-  _steering () { return this._inLobby() && (this.enabled || this.following || this.pose) && this.pose !== 'spin' }
+  _steering () { return this._inLobby() && (this.enabled || this.following || this.pose) }
 
   _steer () {
     if (!this._steering()) return
@@ -373,8 +394,8 @@ class Idle {
         if (this.mode !== 'stare') { this._halt(); this.mode = 'stare'; this.until = Date.now() + rnd(5000, 9000) }
         this._lookAt(e)
         const r = Math.random()
-        if (r < 0.006 && this.poses) { this.until = 0; this.mode = 'idle'; this.cooldownUntil = Date.now() + rnd(15000, 30000); this.startPose(pickPose({ bellyflop: 3, lay: 2, crawl: 2, sit: 1 }), rnd(6000, 15000)); return } // flop down in front of them
-        else if (r < 0.02) { b.setControlState('sneak', true); setTimeout(() => b.setControlState('sneak', false), 150); setTimeout(() => { b.setControlState('sneak', true); setTimeout(() => b.setControlState('sneak', false), 150) }, 350) }
+        // flop down in front of them now and then (mostly the double sneak tap -> crawling, like it always did)
+        if (r < 0.02 && this.poses) { this.until = 0; this.mode = 'idle'; this.cooldownUntil = Date.now() + rnd(15000, 30000); this.startPose(r < 0.015 ? 'crawl' : 'bellyflop', rnd(6000, 15000)); return }
         else if (r < 0.03) { b.setControlState('jump', true); setTimeout(() => b.setControlState('jump', false), 200) }
       }
     } else if (this.mode === 'retreat') {
@@ -390,7 +411,7 @@ class Idle {
     }
   }
 
-  info () { return { enabled: this.enabled, scare: this.scare, mode: this.following ? 'follow' : (this._active() ? this.mode : 'off'), follow: this.follow, following: this.following, chat: this.chat, poses: this.poses, pose: this.pose, nextPoseInSec: this.poses && this.nextPoseAt ? Math.max(0, Math.round((this.nextPoseAt - Date.now()) / 1000)) : null, nextChatInSec: this.nextChatAt ? Math.max(0, Math.round((this.nextChatAt - Date.now()) / 1000)) : null } }
+  info () { return { enabled: this.enabled, scare: this.scare, mode: this.following ? 'follow' : (this._active() ? this.mode : 'off'), follow: this.follow, following: this.following, chat: this.chat, poses: this.poses, pose: this.pose, mcPose: this.mcPose, nextPoseInSec: this.poses && this.nextPoseAt ? Math.max(0, Math.round((this.nextPoseAt - Date.now()) / 1000)) : null, nextChatInSec: this.nextChatAt ? Math.max(0, Math.round((this.nextChatAt - Date.now()) / 1000)) : null } }
 }
 
 module.exports = { Idle, isRealPlayer }

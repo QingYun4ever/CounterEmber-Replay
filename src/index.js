@@ -226,7 +226,7 @@ const commands = {
     if (a) idle.chat = a !== 'off'
     return `lobby emotes: ${idle.chat} (every ${idle.chatEvery[0]}-${idle.chatEvery[1]} s; ${idle.emotes.join(' ')})`
   },
-  // GSit poses: pose on|off|now|stand|sit|lay|bellyflop|crawl|layback|spin [seconds]
+  // lying down (GSit): pose on|off|now|stand|bellyflop|crawl [seconds]
   pose: (a) => {
     const [w, sec] = (a || '').split(/\s+/)
     if (w === 'on' || w === 'off') { idle.poses = w === 'on'; if (!idle.poses) idle.standUp('turned off') }

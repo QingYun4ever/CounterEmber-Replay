@@ -94,11 +94,12 @@ down with a short glance to the side every few seconds; standing alone it looks 
 `idle.watchRange` (10) blocks gets watched also while walking: the bot strafes or walks backwards so its head stays on
 them (not when they are behind it).
 
-Poses (GSit, the server has `/sit /lay /layback /bellyflop /crawl /spin`): every `idle.poseEverySec` ([90, 300]) s,
-while standing around or when the followed player has stood next to it for 8 s, the bot strikes a pose for
-`idle.poseHoldSec` ([8, 30]) s, then gets up (sneak; `/crawl` again for crawling). It also flops down in front of a
-player it stares at now and then; the double sneak tap while staring makes GSit start crawling on its own.
-Console: `pose on|off|now|stand|sit|lay|bellyflop|crawl|layback|spin [seconds]`.
+Lying down (GSit; no sitting or lying on the back): every `idle.poseEverySec` ([90, 300]) s, while standing around
+or when the followed player has stood next to it for 8 s, the bot lies face down for `idle.poseHoldSec` ([8, 30]) s:
+`/bellyflop`, or crawling, which GSit starts on a quick double sneak tap. One sneak press gets it up (`/crawl` if it
+is still crawling). It also flops down in front of a player it stares at now and then. The server's view of the bot's
+pose is logged (`server says our pose is swimming` = crawling).
+Console: `pose on|off|now|stand|bellyflop|crawl [seconds]`.
 
 ## LLM chat (catgirl PaperNotFound)
 

@@ -54,13 +54,13 @@
       <div class="settings">
         <div class="set"><div class="lbl"><b>随机走动、看人</b><small>不会走下边缘，不会离出生点太远；10 格内有人时侧着/倒着走，头一直对着他</small></div>
           <div class="ctl"><label class="switch"><input type="checkbox" id="c-idle"></label></div></div>
-        <div class="set"><div class="lbl"><b>吓人</b><small>走到玩家面前盯着看、蹲两下（GSit 双击潜行会趴下）或直接趴下，然后边看边退开</small></div>
+        <div class="set"><div class="lbl"><b>吓人</b><small>走到玩家面前盯着看、趴下（双击潜行爬行或 /bellyflop），然后边看边退开</small></div>
           <div class="ctl"><label class="switch"><input type="checkbox" id="c-scare"></label></div></div>
         <div class="set"><div class="lbl"><b>跟随</b><small id="follow-sub">看到这些玩家就跟着走（假的 NPC 不算）</small></div>
           <div class="ctl"><input type="text" id="t-follow" placeholder="玩家名，逗号分隔" spellcheck="false" style="width:180px"></div></div>
         <div class="set"><div class="lbl"><b>随机颜文字</b><small id="emote-sub">走动或跟随时偶尔说一句 UwU OvO QwQ</small></div>
           <div class="ctl"><button class="sm" id="b-emote">现在说一句</button><label class="switch"><input type="checkbox" id="c-emote"></label></div></div>
-        <div class="set"><div class="lbl"><b>坐下 / 趴下</b><small id="pose-sub">站着没事或跟的人停下时，偶尔 /sit /lay /bellyflop /crawl 一会儿</small></div>
+        <div class="set"><div class="lbl"><b>趴下</b><small id="pose-sub">站着没事或跟的人停下时，偶尔趴下一会儿（/bellyflop，或双击潜行爬行）</small></div>
           <div class="ctl"><button class="sm" id="b-pose">现在来一个</button><button class="sm" id="b-stand">起来</button><label class="switch"><input type="checkbox" id="c-pose"></label></div></div>
         <div class="set"><div class="lbl"><b>报告对局结果</b><small id="report-sub">录完一整局回到大厅后，说一句比分和 MVP</small></div>
           <div class="ctl"><label class="switch"><input type="checkbox" id="c-report"></label></div></div>
@@ -158,7 +158,7 @@ function render (s) {
   setHtml('idle-sub', m.location === 'lobby' ? '现在：' + esc(MODE[id.mode] || id.mode) : '在对局里，大厅功能暂停')
   if (document.activeElement !== $('t-follow')) $('t-follow').value = id.follow.join(', ')
   setHtml('follow-sub', id.following ? `<span class="tag ok">正在跟随 ${esc(id.following)}</span>` : (id.follow.length ? '这些玩家不在视野内（假的 NPC 不算）' : '看到这些玩家就跟着走（假的 NPC 不算）'))
-  setHtml('pose-sub', id.pose ? `正在 /${id.pose}` : id.poses && id.nextPoseInSec != null ? `偶尔 /sit /lay /bellyflop /crawl · 下一次约 ${id.nextPoseInSec} 秒后` : '站着没事或跟的人停下时，偶尔 /sit /lay /bellyflop /crawl 一会儿')
+  setHtml('pose-sub', id.pose ? `正在趴着（${id.pose === 'crawl' ? '爬行' : 'bellyflop'}）` : id.poses && id.nextPoseInSec != null ? `偶尔趴下一会儿 · 下一次约 ${id.nextPoseInSec} 秒后` : '站着没事或跟的人停下时，偶尔趴下一会儿（/bellyflop，或双击潜行爬行）')
   setHtml('emote-sub', id.chat && id.nextChatInSec != null ? `走动或跟随时偶尔说一句 · 下一句约 ${id.nextChatInSec} 秒后` : '走动或跟随时偶尔说一句 UwU OvO QwQ')
   setHtml('llm-sub', !L.configured ? '没有配置 key（.auth/llm.json）' : `有人提到 Paper 时以喵娘身份回复 · ${esc(L.model)} · 调用 ${L.stats.calls} 次${L.stats.tools ? " · 查战绩 " + L.stats.tools + " 次" : ""}${L.stats.lastMs ? ' · 上次 ' + (L.stats.lastMs / 1000).toFixed(1) + ' 秒' : ''}${L.stats.fails ? ' · 失败 ' + L.stats.fails : ''}${L.busy ? ' · 思考中…' : ''}`)
   $('r-empty').hidden = c.roster.length > 0
