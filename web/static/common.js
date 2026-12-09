@@ -16,6 +16,20 @@ async function cmd (line) {
   return r.json()
 }
 
+// Before ending a recording by hand: say which one and what stopping does (a game stopped midway becomes two files).
+async function confirmStopRec () {
+  let s = null
+  try { s = await (await fetch('/api/state')).json() } catch (_) {}
+  const r = s && s.rec
+  if (!r || !r.recording) return confirm('现在没有在录像。仍然执行 rec stop？')
+  const name = (r.file || '').split('/').pop()
+  if (r.match && r.kept) {
+    return confirm(`⚠ 正在录一整局对局：\n${name}\n已录 ${fmtDur(r.durationMs)}\n\n` +
+      '对局结束时会自动保存，不需要手动停止。\n现在停止会把这局切成两个文件（bot 会马上在同一局开新文件）。\n\n确定要停止吗？')
+  }
+  return confirm(`正在录：${name}（${fmtDur(r.durationMs)}）\n保存并结束这个录像？`)
+}
+
 // top bar: brand, navigation, live status pills (all pages)
 function topbar (cur) {
   const nav = [['/', '概览'], ['/recordings', '录像'], ['/logs', '日志']]

@@ -54,7 +54,7 @@ class Console {
     this.out.addEventListener('scroll', () => this._onScroll())
     this._input()
     fetch('/api/commands').then(r => r.json()).then(c => { this.commands = c.sort() })
-    const quick = [['状态', 'status'], ['刷新对局', 'matches refresh'], ['加入 #0', 'join 0'], ['回大厅', 'hub', true], ['巡游', 'tour'], ['停止巡游', 'tour stop'], ['保存录像', 'rec stop', true], ['玩家', 'roster']]
+    const quick = [['状态', 'status'], ['刷新对局', 'matches refresh'], ['加入 #0', 'join 0'], ['回大厅', 'hub', true], ['巡游', 'tour'], ['停止巡游', 'tour stop'], ['结束录像', 'rec stop'], ['玩家', 'roster']]
     $('cs-quick').innerHTML = quick.map(([t, c, ask]) => `<button data-q="${esc(c)}" data-ask="${ask ? 1 : ''}" title="${esc(c)}">${t}</button>`).join('')
     $('cs-quick').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.ask && !confirm(`执行 ${b.dataset.q}？`)) return; this.send(b.dataset.q) }
   }
@@ -134,6 +134,7 @@ class Console {
     line = line.trim()
     if (!line) return
     if (line.startsWith('/')) line = 'say ' + line // a server command
+    if (/^rec\s+stop\b/.test(line) && !(await confirmStopRec())) return
     this.hist = this.hist.filter(h => h !== line).concat(line).slice(-100)
     localStorage.setItem('rb-hist', JSON.stringify(this.hist))
     this.hi = this.hist.length

@@ -192,7 +192,7 @@ $('t-greet').onchange = (e) => cmd('greet ' + (e.target.value.trim() || 'none'))
 $('c-llm').onchange = (e) => cmd('llm ' + (e.target.checked ? 'on' : 'off'))
 $('b-tour').onclick = () => cmd(S && S.camera.tour.running ? 'tour stop' : `tour ${$('n-dwell').value}`)
 $('b-hub').onclick = () => { if (confirm('发送 /ce hub 回大厅？')) cmd('hub') }
-$('b-stop').onclick = () => { if (confirm('保存并结束当前录像？')) cmd('rec stop') }
+$('b-stop').onclick = async () => { if (await confirmStopRec()) cmd('rec stop') }
 
 fetch('/api/logs?limit=1500').then(r => r.json()).then(b => { b.forEach(e => con.add(e)); con.redraw() }).then(() => live({ onState: render, onLog: (e) => con.add(e) }))
 </script>
