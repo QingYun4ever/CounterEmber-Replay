@@ -114,7 +114,7 @@ class Matches extends EventEmitter {
   _left (why) {
     if (!this.current) return
     console.log(`[matches] left ${this.current.slice(0, 8)} (${why})`)
-    // The server sends spectators back to the lobby at the end of every round, and refuses joins while a round is ending:
+    // Back in the lobby (it was our camera teleporting to a lobby player, see camera.js) or a join refused while a round is ending:
     // both mean 'try again shortly'. Anything else (match over, server switch) gets a long pause.
     const pause = /^back in lobby/.test(why) ? 3000 : /3 times/.test(why) ? 5 * 60000 : /refused/.test(why) ? 12000 : 90000
     this.banned.set(this.current, Date.now() + pause)

@@ -155,6 +155,7 @@ matches.on('joined', (id) => {
 })
 matches.on('left', (why) => {
   camera.stopTour()
+  if (/^back in lobby/.test(why)) { const n = camera.blameLastTp(); if (n) console.warn(`[camera] thrown out right after teleporting to ${n}: not teleporting to them for 10 min`) }
   console.log('[net] before leaving: ' + ring.slice(-25).join(' | '))
   matchlog.leave(why)
   if (rec.recording && rec.matchId) rec.mark('left: ' + why)

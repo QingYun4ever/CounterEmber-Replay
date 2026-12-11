@@ -38,7 +38,10 @@ camera stats
   until that match disappears from two consecutive lists (or you switch servers), then falls back to match 0.
 - **摄像机**: start/stop the tour (teleports to one player after another so every player entity keeps streaming into the
   recording), dwell time, "auto tour after joining a match", the roster with per-player `tp`. Players the server will not
-  teleport to (other match / other world) are put on a 20 s cooldown and shown greyed out.
+  teleport to (other match / other world) are put on a 20 s cooldown and shown greyed out. The tour only goes to players
+  whose entity spawned in our current world: the tab list also holds lobby players, and a spectator teleport to one of
+  them takes the bot into the lobby (that was the "sent back to the lobby several times a round"). A player we were thrown
+  out after anyway is skipped for 10 min.
 - **日志**: all output is written to `logs/<time>.log`; the terminal and the page hide `debug` (protocol chatter such as
   `[net]`, `[cfg<-]`, `[rec] trimmed`, the match list echo). Tick "debug" on the page to see it; set `"logLevel": "debug"` to
   print it in the terminal too.

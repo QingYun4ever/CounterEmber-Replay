@@ -1,6 +1,11 @@
 'use strict'
 // Spectator "director": teleport the recording bot next to players so their entities stream in,
 // and cycle so every player gets refreshed regularly.
+// The tab list holds everyone on ce-1 (lobby and other matches too), and a spectator teleport to a player in another
+// world takes us into that world: teleporting to a lobby player put us in the lobby, where the server made us survival
+// and the match was lost (several times a round, 2026-12). So we only teleport to players whose entity spawned in our
+// current world since we arrived (`here`). Entities from the previous world stay in bot.entities after a respawn and
+// do not count.
 class Camera {
   constructor (bot, log = console.log) {
     this.bot = bot
@@ -11,6 +16,24 @@ class Camera {
     this.cool = new Map()
     this.poison = new Map() // name -> do not retry before (players the server would not teleport us to)
     this.tourInfo = { running: false, dwellMs: 1200, target: null }
+    this.here = new Map() // player name -> when their entity spawned in our current world
+    this.world = null
+    // a respawn into the same world (the server re-sending our game mode) keeps the entities: only a new world resets
+    const onWorld = (pk) => {
+      const w = (pk.worldState || pk).name || (pk.worldState || pk).worldName || null
+      if (w && w === this.world) return
+      this.world = w
+      this.here.clear()
+    }
+    bot._client.on('respawn', onWorld)
+    bot._client.on('login', onWorld)
+    bot.on('entitySpawn', (e) => { if (e.type === 'player' && e.username && e.username !== bot.username) this.here.set(e.username, Date.now()) })
+    // someone leaving the match for the lobby keeps their name in our tab list
+    bot.on('message', (m, pos) => {
+      if (pos === 'chat') return
+      const j = m.toString().match(/^\|?\s*(\S+) 加入了大厅/)
+      if (j) this.here.delete(j[1])
+    })
   }
 
   // Everything we know about players: tab list + whether we currently see the entity.
@@ -23,7 +46,8 @@ class Camera {
       return {
         name: p.username, uuid: p.uuid, gm: p.gamemode,
         team: team ? team.team : null,
-        visible: !!e,
+        visible: !!e && this.here.has(p.username), // (an entity left over from the previous world is not visible)
+        here: this.here.has(p.username),
         unreachable: (this.cool.get(p.username) || 0) > Date.now(),
         dist: e && pos ? Math.round(e.position.distanceTo(pos)) : null,
         pos: e ? [e.position.x, e.position.y, e.position.z].map(v => Math.round(v)) : null
@@ -79,6 +103,7 @@ class Camera {
     const t = this.lastTp
     if (!t || Date.now() - t.at > windowMs) return null
     this.poison.set(t.name, Date.now() + forMs)
+    this.here.delete(t.name)
     return t.name
   }
 
@@ -93,7 +118,7 @@ class Camera {
       while (running) {
         if (!this.bot.game || this.bot.game.gameMode !== 'spectator') { await sleep(1000); continue }
         const now = Date.now()
-        const list = this.roster().filter(p => (includeSpectators || p.gm !== 3) && (!teamPrefix || (p.team || '').startsWith(teamPrefix) || p.visible) && (!only || only.includes(p.name)) && !((this.cool.get(p.name) || 0) > now) && !((this.poison.get(p.name) || 0) > now))
+        const list = this.roster().filter(p => p.here && (includeSpectators || p.gm !== 3) && (!teamPrefix || (p.team || '').startsWith(teamPrefix)) && (!only || only.includes(p.name)) && !((this.cool.get(p.name) || 0) > now) && !((this.poison.get(p.name) || 0) > now))
         if (!list.length) { await sleep(1000); continue }
         const p = list[i++ % list.length]
         const ok = await this.tp(p)
