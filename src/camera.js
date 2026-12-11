@@ -31,8 +31,10 @@ class Camera {
     // someone leaving the match for the lobby keeps their name in our tab list
     bot.on('message', (m, pos) => {
       if (pos === 'chat') return
-      const j = m.toString().match(/^\|?\s*(\S+) 加入了大厅/)
+      const t = m.toString()
+      const j = t.match(/^\|?\s*(\S+) 加入了大厅/)
       if (j) this.here.delete(j[1])
+      if (/^(回合结束|比赛结束)！/.test(t)) this.roundEndAt = Date.now()
     })
   }
 
@@ -102,6 +104,7 @@ class Camera {
   blameLastTp (windowMs = 3000, forMs = 10 * 60000) {
     const t = this.lastTp
     if (!t || Date.now() - t.at > windowMs) return null
+    if (Date.now() - (this.roundEndAt || 0) < 6000) return null // a round/game just ended: the server's doing, not the teleport
     this.poison.set(t.name, Date.now() + forMs)
     this.here.delete(t.name)
     return t.name
