@@ -1,6 +1,32 @@
 'use strict'
-// Match list (`/ce game list`) polling and joining (`/ce game spectate <uuid>`).
+// Match list polling and joining (`/ce game spectate <uuid>`).
+// The list comes from the official site (api.imc.re/stats/counterember/live) instead of a `/ce game list` in game
+// every 15 s (thousands of commands a day; an in-game reply that came 0.4 s after our 3 s timeout read as "no matches"
+// and ended a game that was still on). `/ce game list` is only the fallback when the site does not answer, at most
+// once a minute, and only on ce-1.
 const EventEmitter = require('events')
+const https = require('https')
+
+function fetchLive (timeoutMs = 6000) {
+  return new Promise((resolve, reject) => {
+    const req = https.get('https://api.imc.re/stats/counterember/live', { headers: { 'user-agent': 'replay-bot', accept: 'application/json' }, timeout: timeoutMs }, (res) => {
+      let d = ''
+      res.on('data', c => { d += c })
+      res.on('end', () => {
+        if (res.statusCode !== 200) return reject(new Error('HTTP ' + res.statusCode))
+        try { resolve(JSON.parse(d).matches || []) } catch (e) { reject(e) }
+      })
+    })
+    req.on('timeout', () => req.destroy(new Error('timeout')))
+    req.on('error', reject)
+  })
+}
+// site entry -> the in-game list's shape (updatedAt moves once a round, so only a long silence means stale) ({ id, mode, name (state), map, ct, t, spec })
+const fromSite = (m) => {
+  const sc = Object.fromEntries((m.teams || []).map(t => [t.id, t.score]))
+  const age = Date.now() - Date.parse(m.updatedAt || 0)
+  return { id: m.id, mode: String(m.mode || '').replace(/^COUNTEREMBER_/, '').toLowerCase(), name: age > 15 * 60000 ? 'Stale' : 'Live', map: m.map, ct: m.playerCount || 0, t: 0, spec: 0, round: m.round, score: `CT ${sc.CT ?? '?'} : T ${sc.T ?? '?'}`, source: 'site' }
+}
 
 const RE = /^([0-9a-f-]{36})\s+(\S+)\s+(\S+)\s+地图:\s*(\S+)\s+CT:(\d+)\s+T:(\d+)\s+旁观:(\d+)/
 const sleep = (ms) => new Promise(r => setTimeout(r, ms))
@@ -25,6 +51,11 @@ class Matches extends EventEmitter {
     this._missing = 0
     this._pollTimer = null
     this.banned = new Map() // match id -> do not auto-join again before (a match we were just thrown out of can linger in the list)
+    this.where = opts.where || null // Where: are we on ce-1 (no commands anywhere else)
+    this.useSite = opts.site !== false
+    this.lastGameList = 0
+    this.refusals = new Map() // match id -> refused joins in a row
+    this.source = null
     bot.on('message', (m, pos) => { if (pos !== 'chat' && pos !== 'game_info') this._onMessage(m) }) // players could type fake lines
     // a server switch only takes us out of the match: the game goes on and we go back in (index.js gives up on it if
     // we do not manage within a few minutes; the poller ends it when it disappears from the list)
@@ -43,7 +74,15 @@ class Matches extends EventEmitter {
 
   _onMessage (m) {
     const text = m.toString()
-    if (this.current && Date.now() - this.lastJoinAt < 8000 && /无法加入该对局/.test(text)) { this._left('server refused the join'); return }
+    if (this.current && Date.now() - this.lastJoinAt < 8000 && /无法加入该对局/.test(text)) {
+      const n = (this.refusals.get(this.current) || 0) + 1
+      this.refusals.set(this.current, n)
+      this._left(n >= 3 ? 'server refused the join 3 times' : 'server refused the join')
+      return
+    }
+    // the in-game list starts with a count line; "0" means really no matches (silence means nothing)
+    const hdr = text.match(/===\s*活跃对局:\s*(\d+)\s*===/)
+    if (hdr && +hdr[1] === 0 && this._waiters.length) { this._batch.clear(); this._commit(); return }
     // game over: the scoreboard and the stats link follow within a second, then the server sends everyone back
     if (this.following && /^比赛结束！/.test(text)) { const id = this.following; setTimeout(() => { if (this.following === id) this._ended('game over') }, 8000) }
     const found = Matches.parse(text)
@@ -53,18 +92,20 @@ class Matches extends EventEmitter {
     this._bt = setTimeout(() => this._commit(), 400) // list arrives as several chat lines
   }
 
-  _commit () {
-    this.list = [...this._batch.values()]
-    this._batch.clear()
+  _commit (list = null) {
+    this.list = list || [...this._batch.values()]
+    if (!list) this._batch.clear()
     this.lastRefresh = Date.now()
     this._waiters.splice(0).forEach(r => r(this.list))
     this.emit('list', this.list)
-    if (this.current) {
+    // the site does not list every game (some 1v1s are missing): while we are inside the match, trust that over the list
+    const inside = this.source === 'site' && this.location === 'match'
+    if (this.current && !inside) {
       // a single missed list (lag) must not make us think the match ended
       if (this.list.some(m => m.id === this.current)) this._missing = 0
       else if (++this._missing >= 2) this._left('match ended')
     }
-    if (this.following) {
+    if (this.following && !inside) {
       if (this.list.some(m => m.id === this.following)) this._missingF = 0
       else if (++this._missingF >= 2) this._ended('gone from the match list')
     }
@@ -75,7 +116,7 @@ class Matches extends EventEmitter {
     console.log(`[matches] left ${this.current.slice(0, 8)} (${why})`)
     // The server sends spectators back to the lobby at the end of every round, and refuses joins while a round is ending:
     // both mean 'try again shortly'. Anything else (match over, server switch) gets a long pause.
-    const pause = /^back in lobby/.test(why) ? 3000 : /refused/.test(why) ? 12000 : 90000
+    const pause = /^back in lobby/.test(why) ? 3000 : /3 times/.test(why) ? 5 * 60000 : /refused/.test(why) ? 12000 : 90000
     this.banned.set(this.current, Date.now() + pause)
     this.current = null
     this._missing = 0
@@ -101,12 +142,26 @@ class Matches extends EventEmitter {
     return this.current ? 'match' : 'spectating'
   }
 
-  // Ask the server for the list. Resolves with the parsed list ([] if nothing parsable came back in time).
-  refresh (timeoutMs = 3000) {
+  // Fresh list: from the site; if it does not answer, `/ce game list` in game (on ce-1 only, at most once a minute).
+  // Resolves with the list. No answer at all keeps the old list and does not count as "the match is gone".
+  async refresh (timeoutMs = 5000) {
+    if (this.useSite) {
+      try {
+        const l = (await fetchLive()).map(fromSite)
+        this.source = 'site'
+        this._commit(l)
+        return this.list
+      } catch (e) {
+        if (!this._siteErrAt || Date.now() - this._siteErrAt > 600000) { this._siteErrAt = Date.now(); console.warn('[matches] imc.re live list failed (' + e.message + '); using /ce game list for now') }
+      }
+    }
+    if (this.where && !this.where.onCE) return this.list
+    if (Date.now() - this.lastGameList < 60000) return this.list
+    this.lastGameList = Date.now()
     return new Promise((resolve) => {
       if (this.bot._client.state !== 'play') return resolve(this.list)
-      const w = (l) => { clearTimeout(t); resolve(l) }
-      const t = setTimeout(() => this._commit(), timeoutMs) // silence = no matches (or not on the right server); also resolves w
+      const w = (l) => { clearTimeout(t); this.source = 'game'; resolve(l) }
+      const t = setTimeout(() => { this._waiters.splice(this._waiters.indexOf(w) >>> 0, 1); resolve(this.list) }, timeoutMs)
       this._waiters.push(w)
       this.bot.chat('/ce game list')
     })
@@ -117,6 +172,7 @@ class Matches extends EventEmitter {
     const s = String(sel).trim()
     const m = /^\d+$/.test(s) ? this.list[+s] : { id: s }
     if (!m) throw new Error(`no match #${s}; refresh the list first`)
+    if (this.where && !this.where.onCE) throw new Error('not on ce-1 (' + this.where.lastWhy + ')')
     const wasSpec = this.bot.game && this.bot.game.gameMode === 'spectator'
     if (this.following && this.following !== m.id) this._ended('switched to another match')
     this.following = m.id
@@ -129,6 +185,7 @@ class Matches extends EventEmitter {
     this.emit('joined', m.id)
     // not spectating 6 s later => the command did not work; allow a retry
     setTimeout(() => {
+      if (this.bot.game && this.bot.game.gameMode === 'spectator') this.refusals.delete(m.id)
       if (this.current === m.id && !wasSpec && this.bot.game && this.bot.game.gameMode !== 'spectator') {
         console.warn('[matches] join did not switch us to spectator; will retry')
         this._left('join failed')
@@ -145,11 +202,12 @@ class Matches extends EventEmitter {
   }
 
   wanted (m) { return this.modes.includes(m.mode) }
-  joinable (m) { return this.wanted(m) && m.name !== 'Ended' && m.ct + m.t > 0 }
+  joinable (m) { return this.wanted(m) && m.name !== 'Ended' && m.name !== 'Stale' && m.ct + m.t > 0 }
 
   async tick () {
     const l = await this.refresh()
-    console.log(`[matches] poll -> ${l.length} match(es), current ${this.current ? this.current.slice(0, 8) : 'none'}`)
+    console.log(`[matches] poll (${this.source || '-'}) -> ${l.length} match(es), current ${this.current ? this.current.slice(0, 8) : 'none'}`)
+    if (this.where && !this.where.onCE) return // not on ce-1: no /ce commands (they would all be "Unknown command")
     const now = Date.now()
     // The server parks us as a spectator in a practice room after a (re)login; a second spectate is refused from there.
     if (this.location === 'spectating' && now - this.lastJoinAt > 10000) {

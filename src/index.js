@@ -27,7 +27,17 @@ const bot = mineflayer.createBot({
 let rawChat = null
 const chatq = new (require('./chatq').ChatQueue)(bot, (t) => rawChat(t), cfg.chat || {})
 // mineflayer defines bot.chat while loading its plugins on 'inject_allowed' (a listener added before this one)
-bot.once('inject_allowed', () => { rawChat = bot.chat.bind(bot); bot.chat = (text, prio = 0) => chatq.say(text, prio) })
+bot.once('inject_allowed', () => {
+  rawChat = bot.chat.bind(bot)
+  bot.chat = (text, prio = 0) => {
+    const t = String(text)
+    if (new RegExp('^/server\\s+' + where.server + '\\b').test(t)) where.expectSwitch() // flow, console or Where itself
+    // commands only where they exist: on the proxy's hub every /ce, /bellyflop ... is "Unknown command"
+    else if (t.startsWith('/') && !t.startsWith('/server') && !where.onCE) { console.log(`[where] not on ${where.server}: dropped ${t.split(' ').slice(0, 3).join(' ')}`); return }
+    return chatq.say(text, prio)
+  }
+})
+const where = new (require('./where').Where)(bot, { server: cfg.ceServer || 'ce-1' })
 // Attach immediately (sync) so no configuration packet is missed.
 const rec = new Recorder(bot._client, {
   dir: cfg.recordingsDir, serverName: cfg.serverName, version: cfg.version,
@@ -36,7 +46,7 @@ const rec = new Recorder(bot._client, {
 })
 const camera = new Camera(bot)
 const mcfg = cfg.matches || {}
-const matches = new Matches(bot, { pollMs: mcfg.pollMs || 15000, auto: mcfg.autoJoin !== false, modes: mcfg.modes })
+const matches = new Matches(bot, { pollMs: mcfg.pollMs || 15000, auto: mcfg.autoJoin !== false, modes: mcfg.modes, where, site: mcfg.siteList !== false })
 let autoTour = mcfg.autoTour !== false
 const matchlog = new (require('./matchlog').MatchLog)({ bot, camera, rec, matches })
 // Leftovers of earlier runs. A game the last run stopped in the middle of (restart, disconnect, crash; also a hard
@@ -171,7 +181,21 @@ bot.on('message', (m, pos, sender) => {
   else if (pos === 'game_info') console.log('[actionbar] ' + m.toString())
   else console.log('[server] ' + m.toString())
 })
-bot.on('kicked', (r) => console.log('[kicked]', JSON.stringify(r)))
+bot.on('kicked', (r) => {
+  console.log('[kicked]', JSON.stringify(r))
+  // banned: tell the supervisor when it may try again (reconnecting every few minutes during a ban looks like a bot too)
+  const text = (JSON.stringify(r).match(/"value":"[^"]*"/g) || []).map(x => x.slice(9, -1)).join('')
+  const ban = text.match(/禁止访问至\D{0,40}?(\d{4}-\d{2}-\d{2} \d{2}:\d{2})/) // the colour names ("gray") sit in between
+  if (/禁令|禁止访问/.test(text)) {
+    const until = ban ? Date.parse(ban[1].replace(' ', 'T') + ':00+08:00') : Date.now() + 3600000
+    const id = (text.match(/#(\d+)/) || [])[1] || null
+    const reason = /疑似机器人/.test(text) ? '疑似机器人' : null
+    console.error(`[ban] the account is banned until ${ban ? ban[1] + ' (UTC+8)' : '?'}${reason ? ' (' + reason + ')' : ''}${id ? ' #' + id : ''}`)
+    try { fs.writeFileSync(require('path').join(cfg.logsDir || './logs', 'ban.json'), JSON.stringify({ until, id, reason, at: Date.now() })) } catch (_) {}
+    banned = true
+  }
+})
+let banned = false
 let everLoggedIn = false
 bot.on('login', () => { everLoggedIn = true })
 bot.on('error', (e) => {
@@ -199,7 +223,7 @@ async function shutdown (why, code, final = false) {
   } catch (e) { console.error('[rec] stop failed: ' + e.message) }
   process.exit(code)
 }
-bot.on('end', (r) => { console.log('[end]', r); shutdown('disconnected', quitting ? 0 : 1) }) // non-zero: src/supervisor.js reconnects
+bot.on('end', (r) => { console.log('[end]', r); shutdown('disconnected', quitting ? 0 : banned ? 3 : 1) }) // non-zero: src/supervisor.js reconnects (3: banned, waits for logs/ban.json's time)
 process.on('SIGTERM', () => shutdown('SIGTERM', 143)) // the supervisor restarts on any non-zero code
 process.on('SIGINT', () => shutdown('SIGINT', 130, true))
 process.on('uncaughtException', (e) => { console.error('[crash] ' + (e && e.stack ? e.stack : e)); shutdown('crash', 1) })
@@ -213,7 +237,7 @@ const commands = {
   'rec stop': async () => (matchlog.flush(), await rec.stop()) || 'not recording',
   'rec mark': (a) => rec.mark(a),
   status: () => ({
-    location: matches.location, match: matches.current,
+    location: matches.location, match: matches.current, where: where.info(), listFrom: matches.source,
     pos: bot.entity?.position, gm: bot.game?.gameMode, dim: bot.game?.dimension,
     recording: rec.recording, kept: rec.keep, players: Object.keys(bot.players),
     chunksCached: rec.epoch.chunks.size, configPkts: rec.epoch.config.length
@@ -317,6 +341,7 @@ const getState = () => ({
   bot: { state: bot._client.state, gm: bot.game?.gameMode || null, dim: bot.game?.dimension || null, pos: bot.entity ? [bot.entity.position.x, bot.entity.position.y, bot.entity.position.z].map(v => Math.round(v)) : null, players: Object.keys(bot.players).length },
   rec: rec.info(),
   disk: rec.disk(),
+  where: where.info(),
   matchlog: matchlog.info(),
   matches: { following: matches.following, location: matches.location, modes: matches.modes, list: matches.list.map(m => ({ ...m, wanted: matches.wanted(m) })), current: matches.current, polling: matches.polling, pollMs: matches.pollMs, auto: matches.auto, autoTour, lastRefresh: matches.lastRefresh },
   idle: idle.info(),

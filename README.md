@@ -47,14 +47,21 @@ camera stats
 
 Config keys (all optional): `webui.port`, `webui.enabled`, `logsDir`, `logLevel`, `autoFlow` (run `flow` at login; off by
 default because it sends `/server …` right after spawn), `matches.{pollMs,pollDelayMs,autoJoin,autoTour,tourDwellMs}`.
-Polling starts `pollDelayMs` (20 s) after each login/server switch so a manual `/server ce-1` has time to finish; every poll
-sends a `/ce game list` chat command, which also ends up in the recording's chat.
+Polling starts `pollDelayMs` (20 s) after each login/server switch so a manual `/server ce-1` has time to finish. The list
+comes from `api.imc.re/stats/counterember/live` (`matches.siteList: false` to turn off); only when the site does not answer
+is `/ce game list` sent in game (at most once a minute). While the site lists no match we are inside, we stay.
+
+Commands are only sent while the bot is on ce-1 (`src/where.js`): the proxy puts it on its hub after a login and when ce-1
+restarts, where every `/ce` command is "Unknown command". Off ce-1 it drops commands, shows "不在 ce-1" on the dashboard,
+and asks for `/server ce-1` once every 1, 2, 4 ... 10 min. On 2026-12-10 the bot sat on the hub for 14 hours sending
+`/ce game list` every 18 s, and the account was banned as "疑似机器人" (suspected bot).
 
 Fix a recording that crashes ReplayMod because of a missing boss bar: `node tools/fix.js in.mcpr [out.mcpr]`.
 
 ## Keeping it running
 
-`npm run forever` starts `src/supervisor.js`, which restarts the bot after a kick/disconnect/crash (15 s, backing off to 5 min);
+`npm run forever` starts `src/supervisor.js`, which restarts the bot after a kick/disconnect/crash (15 s, backing off to 5 min;
+when the kick is a ban (`禁令`), the bot writes `logs/ban.json` and the supervisor waits until the ban is over);
 the `quit` command stops it for good. With `"autoFlow": true` the `flow` runs after every login: wait until the join
 verification is over (`waitFor: {event: "ready"}`), then `/server ce-1`. Lobby wandering and "scare" (`idle`/`scare` commands,
 `idle` config block) run only in a normal game mode; `src/guard.js` drops packets that are invalid for the current protocol state

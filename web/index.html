@@ -97,7 +97,7 @@ const PH = { Battle: ['ok', '对战'], Preparing: ['warn', '准备'], Ended: [''
 function render (s) {
   S = s
   const m = s.matches; const r = s.rec; const ml = s.matchlog
-  setHtml('s-loc', esc(LOC[m.location] || m.location))
+  setHtml('s-loc', esc(LOC[m.location] || m.location) + (s.where && !s.where.onCE && s.bot.state === 'play' ? ' <span class="tag bad">不在 ' + esc(s.where.server) + '：' + esc(s.where.why) + '</span>' : ''))
   setHtml('s-loc2', esc((s.bot.dim || '').replace('minecraft:', '') + (s.bot.gm ? ' · ' + s.bot.gm : '')))
   setHtml('s-rec', r.recording ? (r.paused ? '暂停' : '录制中') : '未录制')
   setHtml('s-rec2', r.recording ? `${fmtDur(r.durationMs)} · ${(r.packets / 1000).toFixed(0)}k 包${r.kept ? '' : ' · 待确认'}` : '进对局后自动开始')

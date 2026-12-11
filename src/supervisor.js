@@ -4,6 +4,8 @@ require('./time')
 const { spawn } = require('child_process')
 const path = require('path')
 const cfg = process.argv[2] || 'config.json'
+let logsDir = './logs'
+try { logsDir = JSON.parse(require('fs').readFileSync(cfg, 'utf8')).logsDir || logsDir } catch (_) {}
 let fails = 0
 let child = null
 let stopping = false
@@ -13,6 +15,14 @@ function run () {
   child.on('exit', (code, sig) => {
     if (stopping) process.exit(0)
     if (code === 0) return console.log('[supervisor] bot quit normally; not restarting')
+    if (code === 3) { // banned: wait until the ban is over (+2 min) instead of knocking every few minutes
+      let until = Date.now() + 3600000
+      try { until = JSON.parse(require('fs').readFileSync(require('path').join(logsDir, 'ban.json'), 'utf8')).until || until } catch (_) {}
+      const wait = Math.max(15 * 60000, until - Date.now() + 120000)
+      console.log(`[supervisor] account banned until ${new Date(until).toISOString()}; next try in ${Math.round(wait / 60000)} min`)
+      fails = 0
+      return setTimeout(run, wait)
+    }
     fails = Date.now() - started > 120000 ? 0 : fails + 1 // a long healthy run resets the backoff
     const wait = Math.min(15000 * 2 ** Math.max(0, fails - 1), 300000)
     console.log(`[supervisor] bot exited (${sig || code}); restarting in ${wait / 1000}s`)
