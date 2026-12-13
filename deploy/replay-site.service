@@ -1,0 +1,24 @@
+[Unit]
+Description=CounterEmber recordings download site (read-only)
+After=network.target
+
+[Service]
+User=replaysite
+ExecStart=/opt/replay-site/node /opt/replay-site/app/server.js
+Environment=HOST=127.0.0.1 PORT=8880 MAX_MBPS=14 DATA=/var/lib/replay-site
+Restart=always
+RestartSec=5
+MemoryMax=300M
+CPUQuota=80%
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

@@ -49,5 +49,6 @@
   "llm": { "enabled": true, "aliases": ["paper"], "contextSize": 40, "lobbyOnly": true, "replyAll": false, "reasoning": "low",
     "maxLen": 60, "cooldownSec": 8, "playerCooldownSec": 20, "maxPerMinute": 4 },
   "chat": { "gapMs": 3500, "perMinute": 8 },
-  "lobbyTalk": { "results": true, "greet": true, "greetNames": [], "greetEveryone": false, "greetCooldownMin": 30 }
+  "lobbyTalk": { "results": true, "greet": true, "greetNames": [], "greetEveryone": false, "greetCooldownMin": 30 },
+  "publish": null
 }

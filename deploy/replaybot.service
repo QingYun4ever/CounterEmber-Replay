@@ -1,0 +1,21 @@
+# systemd user unit: ~/.config/systemd/user/replaybot.service (ExecStart needs the real node path, see `which node`)
+[Unit]
+Description=CounterEmber replay bot (supervisor + bot, web UI on :8780)
+
+[Service]
+WorkingDirectory=%h/Minecraft/ReplayMod
+ExecStart=%h/.nvm/versions/node/v24.22.1/bin/node src/supervisor.js config.json
+# reload = restart only the bot: a game being recorded continues in the same file
+ExecReload=/usr/bin/pkill -TERM -P $MAINPID
+# stop/restart/shutdown: only the supervisor gets SIGTERM, it has the bot seal the recording and waits for it
+KillMode=mixed
+TimeoutStopSec=45
+# the supervisor restarts the bot itself; `quit` (exit 0) stays stopped
+Restart=on-failure
+RestartSec=15
+StandardOutput=append:%h/Minecraft/ReplayMod/logs/supervisor.out
+StandardError=inherit
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

@@ -61,7 +61,23 @@ and asks for `/server ce-1` once every 1, 2, 4 ... 10 min. On 2026-12-10 the bot
 
 Fix a recording that crashes ReplayMod because of a missing boss bar: `node tools/fix.js in.mcpr [out.mcpr]`.
 
+## Public download site
+
+`src/publish.js` (its own process) pushes finished, checked games to a small read-only site on a VPS (`site/`): list, results,
+download. The web UI above must stay private (it controls the bot); the site has no such functions and gets no chat.
+- Every `.mcpr` carries a 12 MB resource pack, the same few over and over. The VPS stores each pack once and puts the file back
+  together while sending it (byte-identical, ranges work). Limits: 3 GB, oldest files expire first; 14 Mbps for all downloads.
+- Install/update: `ssh-keygen -t ed25519 -N '' -f .auth/replay-site`, put the server's host key into
+  `.auth/replay-site.known_hosts`, `deploy/site.sh root@host .auth/replay-site.pub`, then `"publish": { "host": "..." }` in
+  config.json. The key can only run `site/recv.js`. `deploy/nginx-replay.conf` is the vhost (the site listens on 127.0.0.1:8880).
+- Cloudflare R2 (optional, keeps every file): `publish.r2` as described in `src/publish.js`, keys in `.auth/r2.json`.
+- `node src/publish.js rm <file.mcpr>` takes a recording off the site and the bucket for good.
+
 ## Keeping it running
+
+On this machine: systemd user services `replaybot` and `replaybot-publish` (`deploy/*.service`, start at boot with linger on).
+`systemctl --user reload replaybot` restarts only the bot and continues the game in the same file; `restart`/`stop` seal it.
+
 
 `npm run forever` starts `src/supervisor.js`, which restarts the bot after a kick/disconnect/crash (15 s, backing off to 5 min;
 when the kick is a ban (`禁令`), the bot writes `logs/ban.json` and the supervisor waits until the ban is over);
