@@ -19,3 +19,9 @@ footer{text-align:center;color:var(--fg2);font-size:12.5px;padding:18px 22px 30p
 .hint,.recc .meta,.empty{color:#5d667b}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 @media(max-width:600px){.tw td,.tw th{padding:8px 5px}.wrap{padding:10px 14px 24px}.top{padding:10px 14px;gap:10px}.brand{white-space:nowrap}}
+
+dialog{width:min(400px,calc(100vw - 32px));border:0;border-radius:var(--r);padding:22px 24px;color:var(--fg);background:#fff;box-shadow:0 24px 80px rgba(20,30,60,.3)}
+dialog::backdrop{background:rgba(20,28,48,.45)}
+dialog h2{margin:0 0 10px;font-size:18px}dialog p{margin:0 0 10px;font-size:15px;line-height:1.65}
+dialog form{margin-top:18px;display:flex;justify-content:flex-end}dialog button.pri{padding:8px 22px;font-size:14px}
+.qq{user-select:all}

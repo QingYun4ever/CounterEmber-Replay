@@ -8,9 +8,9 @@ async function load () {
   const r = await fetch('/api/r/' + name)
   if (!r.ok) { $('page').innerHTML = `<div class="empty">${r.status === 404 ? '找不到这个录像' : '加载失败，请刷新重试'}</div>`; return }
   const m = await r.json(); const s = score(m); const teams = Object.entries(m.teams || {})
-  document.title = `${m.map} ${s.ct}:${s.t} · CounterEmber 录像`
+  document.title = `${mapName(m.map)} ${s.ct}:${s.t} · CounterEmber 录像`
   $('page').innerHTML = `<section class="glass card"><div class="now">
-      <div><h1>${esc(m.map)}</h1>${result(m)}</div>
+      <div><h1>${esc(mapName(m.map))}</h1>${result(m)}</div>
       <div class="score"><span class="ct">${s.ct}<small> CT</small></span><span class="x">:</span><span class="t">${s.t}<small> T</small></span></div>
       <div class="hint">${esc((m.start || '').slice(0, 16))} – ${hm(m.end)}<br>录像 ${fmtDur(m.recMs)} · 录到 ${m.rounds.length} 个回合 · ${fmtSize(m.size)}</div>
       <span class="grow"></span><div class="row">${downloads(m, '下载 .mcpr')}

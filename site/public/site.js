@@ -1,6 +1,9 @@
 'use strict'
 const $ = (id) => document.getElementById(id)
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
+// map key -> name, as on www.imc.re (dust3 and tuscan are not in its table: ours)
+const MAPS = { inferno: '炼狱小镇', infernonew: '新炼狱小镇', anubis: '阿努比斯', dust2: '沙漠2', dust3: '沙漠3', swyly: '死亡游乐园', ygyj: '远古遗迹', cache: '死城之谜', mirage: '荒漠迷城', nuke: '核子危机', vertigo: '殒命大厦', tuscan: '托斯卡纳' }
+const mapName = (k) => (Object.hasOwn(MAPS, k) && MAPS[k]) || k || '未知地图'
 const TEAMS = { 反恐精英: 'ct', 恐怖分子: 't' }
 const fmtDur = (ms) => { const s = Math.floor((ms || 0) / 1000); return s < 60 ? `${s} 秒` : `${Math.round(s / 60)} 分钟` }
 const fmtSize = (b) => (b / 1e6).toFixed(1) + ' MB'
@@ -18,3 +21,16 @@ function score (m) {
   return f ? { ct: +f[1], t: +f[2], final: true } : { ct: w.filter(x => TEAMS[x] === 'ct').length, t: w.filter(x => TEAMS[x] === 't').length, final: false }
 }
 const result = (m) => m.winner === '平局' ? '<span class="tag">平局</span>' : m.winner ? `<span class="tag ${TEAMS[m.winner] || ''}">${esc(m.winner)}胜</span>` : '<span class="tag">结果未知</span>'
+
+// notice on entering, once per browser (bump the key when the text changes); the footer always says it too
+const NOTICE = 'notice-1'
+const seen = () => { try { return localStorage.getItem(NOTICE) } catch (_) { return null } }
+if (!seen()) {
+  document.body.insertAdjacentHTML('beforeend', `<dialog id="notice" aria-labelledby="notice-h"><h2 id="notice-h">进站提醒</h2>
+    <p>本站由玩家<b>纸箱</b>制作，与 <b>IMC 开发团队无关</b>，请勿因本站的事打扰他们。</p>
+    <p>有事请咨询 QQ <b class="qq">3129280891</b></p>
+    <form method="dialog"><button class="pri" autofocus>知道了</button></form></dialog>`)
+  const d = $('notice')
+  d.addEventListener('close', () => { try { localStorage.setItem(NOTICE, '1') } catch (_) {} })
+  d.showModal()
+}
