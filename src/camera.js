@@ -121,7 +121,10 @@ class Camera {
       while (running) {
         if (!this.bot.game || this.bot.game.gameMode !== 'spectator') { await sleep(1000); continue }
         const now = Date.now()
-        const list = this.roster().filter(p => p.here && (includeSpectators || p.gm !== 3) && (!teamPrefix || (p.team || '').startsWith(teamPrefix)) && (!only || only.includes(p.name)) && !((this.cool.get(p.name) || 0) > now) && !((this.poison.get(p.name) || 0) > now))
+        const known = this.roster().filter(p => p.here && (includeSpectators || p.gm !== 3) && (!teamPrefix || (p.team || '').startsWith(teamPrefix)) && (!only || only.includes(p.name)) && !((this.cool.get(p.name) || 0) > now) && !((this.poison.get(p.name) || 0) > now))
+        // Someone we saw earlier and no longer see may have gone back to the lobby (nothing tells us), and following them
+        // there throws us out: only go to players in sight, each hop brings the ones around them into sight.
+        const list = known.filter(p => p.visible)
         if (!list.length) { await sleep(1000); continue }
         const p = list[i++ % list.length]
         const ok = await this.tp(p)
