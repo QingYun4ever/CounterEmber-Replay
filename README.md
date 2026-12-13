@@ -77,7 +77,8 @@ download. The web UI above must stay private (it controls the bot); the site has
 ## Keeping it running
 
 On this machine: systemd user services `replaybot` and `replaybot-publish` (`deploy/*.service`, start at boot with linger on).
-`systemctl --user reload replaybot` restarts only the bot and continues the game in the same file; `restart`/`stop` seal it.
+Recordings on another disk: set `recordingsDir` and add `AssertPathIsMountPoint=/data` under `[Unit]` (the bot then does not start
+without that disk instead of filling the system disk). `systemctl --user reload replaybot` restarts only the bot and continues the game in the same file; `restart`/`stop` seal it.
 
 
 `npm run forever` starts `src/supervisor.js`, which restarts the bot after a kick/disconnect/crash (15 s, backing off to 5 min;

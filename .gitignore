@@ -1,5 +1,5 @@
 node_modules/
-recordings/
+recordings
 .auth/
 config.json
 *.part
