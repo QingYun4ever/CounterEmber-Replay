@@ -113,6 +113,9 @@ class MatchLog {
     }
     this.cur.stays.push({ joinedAt: Date.now(), leftAt: null, reason: null })
     this.hud = null; this._start = null; clearTimeout(this._ct)
+    // round 1 has no countdown line, and the HUD may not change for a minute: what we came into starts now
+    const e = this.cur; const stay = e.stays[e.stays.length - 1]
+    setTimeout(() => { if (this.cur === e && !stay.leftAt && !this._start) this._setStart() }, 3000)
   }
 
   // 7 s later and still spectating: the recording is kept; attach the entry to its file
