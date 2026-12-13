@@ -20,6 +20,15 @@ function score (m) {
   const w = m.rounds.map(r => r.w || r)
   return f ? { ct: +f[1], t: +f[2], final: true } : { ct: w.filter(x => TEAMS[x] === 'ct').length, t: w.filter(x => TEAMS[x] === 't').length, final: false }
 }
+// how much of the game is on the recording: { got, total, full } (null while the final score is unknown)
+function coverage (m) {
+  const s = score(m); const total = s.ct + s.t
+  if (!s.final || !total) return null
+  const got = Math.min(m.rounds.length, total)
+  return { got, total, full: got >= total * 0.9 }
+}
+const covTag = (m) => { const c = coverage(m); return c ? `<span class="tag ${c.full ? 'ok' : 'warn'}" title="${c.full ? '录到九成以上的回合' : '中途进场或中断，只录到一部分回合'}">${c.full ? '完整' : '部分'}</span>` : '' }
+const covText = (m) => { const c = coverage(m); return c ? `录到 ${c.got} / ${c.total} 回合` : `录到 ${m.rounds.length} 个回合` }
 const result = (m) => m.winner === '平局' ? '<span class="tag">平局</span>' : m.winner ? `<span class="tag ${TEAMS[m.winner] || ''}">${esc(m.winner)}胜</span>` : '<span class="tag">结果未知</span>'
 
 // notice on entering, once per browser (bump the key when the text changes); the footer always says it too

@@ -42,6 +42,10 @@ class Matches extends EventEmitter {
     this.polling = false
     this.pollMs = opts.pollMs || 15000
     this.auto = opts.auto !== false // join the first match whenever we are not in one
+    // A new game is only joined up to this round; otherwise we wait in the lobby for the next one to start (0 = join any).
+    // 780 official games simulated: 384 complete recordings with 3, 210 with "first in the list", 280 with "lowest round, never wait".
+    this.maxJoinRound = opts.maxJoinRound ?? 3
+    this.waiting = null // { games, round }: games are on, but all too far in
     this.modes = opts.modes || ['bomb_defusal'] // only these game modes are auto-joined (practice rooms are skipped)
     this.lastRefresh = 0
     this.lastJoinAt = 0
@@ -218,8 +222,17 @@ class Matches extends EventEmitter {
     const free = (m) => this.joinable(m) && (this.banned.get(m.id) || 0) < now
     // stay with the match we are recording (wait while it is between rounds); otherwise take the first joinable one
     const fol = this.following && this.list.find(m => m.id === this.following)
-    const next = fol ? (free(fol) ? fol : null) : this.list.find(free)
-    if (this.auto && !this.current && next && now - this.lastJoinAt > 3000) this.join(next.id)
+    let next = fol && free(fol) ? fol : null
+    this.waiting = null
+    if (!fol) {
+      const open = this.list.filter(free).sort((a, b) => (a.round ?? 0) - (b.round ?? 0) || (b.ct + b.t) - (a.ct + a.t)) // (the in-game list has no rounds)
+      next = open.find(m => !this.maxJoinRound || (m.round ?? 0) <= this.maxJoinRound) || null
+      if (!next && open.length && !this.current) this.waiting = { games: open.length, round: open[0].round }
+    }
+    const w = this.waiting ? `${this.waiting.games} game(s) on, the earliest in round ${this.waiting.round}: waiting for a new one` : ''
+    if (w && w !== this._waitMsg) console.log('[matches] ' + w)
+    this._waitMsg = w
+    if (this.auto && !this.current && next && now - this.lastJoinAt > 3000) { if (!fol) console.log(`[matches] new game ${next.id.slice(0, 8)} ${next.map}, round ${next.round ?? '?'}`); this.join(next.id) }
   }
 
   setPolling (on, ms) {

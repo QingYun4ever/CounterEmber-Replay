@@ -37,6 +37,7 @@
     "pollMs": 15000,
     "pollDelayMs": 20000,
     "autoJoin": true,
+    "maxJoinRound": 3,
     "modes": ["bomb_defusal"],
     "tourTeamPrefix": "ember_",
     "autoTour": true,

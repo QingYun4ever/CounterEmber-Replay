@@ -49,7 +49,14 @@ camera stats
   `poll on|off [seconds]`, `auto on|off`, `autotour on|off`).
 
 Config keys (all optional): `webui.port`, `webui.enabled`, `logsDir`, `logLevel`, `autoFlow` (run `flow` at login; off by
-default because it sends `/server …` right after spawn), `matches.{pollMs,pollDelayMs,autoJoin,autoTour,tourDwellMs}`.
+default because it sends `/server …` right after spawn), `matches.{pollMs,pollDelayMs,autoJoin,maxJoinRound,autoTour,tourDwellMs}`.
+
+**Which game**: a new game is only joined up to round `matches.maxJoinRound` (3; 0 = any), the earliest one first; otherwise the bot
+waits in the lobby for the next one. A game it is already recording is always rejoined.
+
+**Rounds and markers**: round numbers and results come from the score on the HUD (`src/hud.js`) and the "回合结束" line. Each round
+gets a marker in the replay (`第 5 回合 · CT 胜（全歼）`, right click in ReplayMod jumps there). `node tools/fillrounds.js` adds round
+numbers to the sidecars of older recordings. The download site calls a recording complete (完整) from 90% of the rounds.
 Polling starts `pollDelayMs` (20 s) after each login/server switch so a manual `/server ce-1` has time to finish. The list
 comes from `api.imc.re/stats/counterember/live` (`matches.siteList: false` to turn off); only when the site does not answer
 is `/ce game list` sent in game (at most once a minute). While the site lists no match we are inside, we stay.

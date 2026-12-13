@@ -110,7 +110,7 @@ function render (s) {
   // current match
   const f = m.list.find(x => x.id === m.following)
   setHtml('n-sub', m.following ? `<span class="mono">${m.following.slice(0, 8)}</span>` : '')
-  if (!m.following) setHtml('now', `<div class="empty">现在没有在录的对局。${m.auto ? '有可观战的爆破对局时会自动加入。' : '自动加入已关闭。'}</div>`)
+  if (!m.following) setHtml('now', `<div class="empty">现在没有在录的对局。${!m.auto ? '自动加入已关闭。' : m.waiting ? `有 ${m.waiting.games} 局在打，最早的也到第 ${m.waiting.round} 回合了，等新开的一局（前 ${m.maxJoinRound} 回合内才进）。` : '有新开的爆破对局时会自动加入。'}</div>`)
   else {
     const sc = ml ? ml.score : { CT: 0, T: 0 }
     const lr = ml && ml.lastRound
@@ -119,7 +119,7 @@ function render (s) {
         ${f ? `<span class="tag ${(PH[f.name] || [''])[0]}">${esc((PH[f.name] || [0, f.name])[1])}</span>` : '<span class="tag">不在列表中</span>'}</div>
       <div class="score"><span class="ct">${sc.CT}<small> CT</small></span><span class="x">:</span><span class="t">${sc.T}<small> T</small></span></div>
       <div class="hint">${ml ? `已录 ${ml.rounds} 个回合 · ${ml.players} 名玩家${ml.stays > 1 ? ` · 被送回大厅 ${ml.stays - 1} 次（已剪掉）` : ''}` : ''}<br>
-        ${lr ? `上一回合：${esc(lr.winner)} 获胜（${esc(lr.reason)}）` : ''}<br>
+        ${lr ? `上一回合：${esc(lr.winner)} 获胜${lr.reason ? `（${esc(lr.reason)}）` : ''}` : ''}<br>
         ${r.file ? `<span class="mono">${esc(r.file)}</span>` : ''}</div></div>`)
   }
 

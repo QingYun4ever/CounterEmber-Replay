@@ -46,7 +46,7 @@ const rec = new Recorder(bot._client, {
 })
 const camera = new Camera(bot)
 const mcfg = cfg.matches || {}
-const matches = new Matches(bot, { pollMs: mcfg.pollMs || 15000, auto: mcfg.autoJoin !== false, modes: mcfg.modes, where, site: mcfg.siteList !== false })
+const matches = new Matches(bot, { pollMs: mcfg.pollMs || 15000, auto: mcfg.autoJoin !== false, modes: mcfg.modes, where, site: mcfg.siteList !== false, maxJoinRound: mcfg.maxJoinRound })
 let autoTour = mcfg.autoTour !== false
 const matchlog = new (require('./matchlog').MatchLog)({ bot, camera, rec, matches })
 // Leftovers of earlier runs. A game the last run stopped in the middle of (restart, disconnect, crash; also a hard
@@ -344,7 +344,7 @@ const getState = () => ({
   disk: rec.disk(),
   where: where.info(),
   matchlog: matchlog.info(),
-  matches: { following: matches.following, location: matches.location, modes: matches.modes, list: matches.list.map(m => ({ ...m, wanted: matches.wanted(m) })), current: matches.current, polling: matches.polling, pollMs: matches.pollMs, auto: matches.auto, autoTour, lastRefresh: matches.lastRefresh },
+  matches: { following: matches.following, location: matches.location, modes: matches.modes, list: matches.list.map(m => ({ ...m, wanted: matches.wanted(m) })), current: matches.current, polling: matches.polling, pollMs: matches.pollMs, auto: matches.auto, autoTour, lastRefresh: matches.lastRefresh, waiting: matches.waiting, maxJoinRound: matches.maxJoinRound },
   idle: idle.info(),
   llm: llm.info(),
   chat: chatq.info(),

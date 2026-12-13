@@ -12,8 +12,8 @@
 <body>
 <header class="top"><a class="brand" href="/">CounterEmber 录像</a><span class="grow"></span><input type="search" id="q" aria-label="搜索录像" placeholder="搜地图、玩家或对局 id"></header>
 <main class="wrap">
-  <p class="intro">爆破模式对局的 <a href="https://www.replaymod.com/" rel="noopener">ReplayMod</a> 录像，打完几分钟后出现在这里。把 <b>.mcpr</b> 放进 <code>.minecraft/replay_recordings</code>，用装了 ReplayMod 的 <b>1.21.4</b> 打开。</p>
-  <div class="filters"><div class="maps" id="maps" role="group" aria-label="按地图筛选"></div><span class="hint" id="sum"></span></div>
+  <p class="intro">爆破模式对局的 <a href="https://www.replaymod.com/" rel="noopener">ReplayMod</a> 录像，打完几分钟后出现在这里。把 <b>.mcpr</b> 放进 <code>.minecraft/replay_recordings</code>，用装了 ReplayMod 的 <b>1.21.4</b> 打开。新录像的时间轴上有每个回合的标记，<b>右键</b>点标记就能跳过去。</p>
+  <div class="filters"><div class="maps" id="maps" role="group" aria-label="按地图筛选"></div><div class="maps"><button class="sm" id="full" aria-pressed="false" title="只显示录到九成以上回合的录像">只看完整</button></div><span class="hint" id="sum"></span></div>
   <div id="list"><div class="empty">加载中…</div></div>
   <div class="more"><button id="more" hidden>显示更早的录像</button></div>
 </main>

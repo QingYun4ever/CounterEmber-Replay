@@ -1,18 +1,18 @@
 'use strict'
-let all = []; let map = ''; let shown = 60
+let all = []; let map = ''; let shown = 60; let fullOnly = false
 const href = (m) => '/r/' + encodeURIComponent(m.name)
 function card (m) {
   const s = score(m)
   return `<article class="glass recc${m.available || m.r2 ? '' : ' gone'}">
-    <div class="t1"><a class="map" href="${href(m)}">${esc(mapName(m.map))}</a><span class="grow"></span>${result(m)}</div>
-    <div class="t1"><span class="sc"><span class="c-ct">${s.ct}</span> : <span class="c-t">${s.t}</span></span><span class="hint">${s.final ? `最终比分 · 录到 ${m.rounds.length} 个回合` : `录到的 ${m.rounds.length} 个回合`}</span></div>
+    <div class="t1"><a class="map" href="${href(m)}">${esc(mapName(m.map))}</a>${covTag(m)}<span class="grow"></span>${result(m)}</div>
+    <div class="t1"><span class="sc"><span class="c-ct">${s.ct}</span> : <span class="c-t">${s.t}</span></span><span class="hint">${s.final ? '最终比分 · ' : ''}${covText(m)}</span></div>
     <div class="meta"><span>${hm(m.start)} – ${hm(m.end)}</span><span>录像 ${fmtDur(m.recMs)}</span><span>${fmtSize(m.size)}</span></div>
     <div class="acts">${downloads(m, '下载')}<a class="btn" href="${href(m)}">详情</a></div>
   </article>`
 }
 function render () {
   const q = $('q').value.trim().toLowerCase()
-  const hit = all.filter(m => (!map || m.map === map) && (!q || (m.map || '').toLowerCase().includes(q) || mapName(m.map).toLowerCase().includes(q) || (m.id || m.name).toLowerCase().includes(q) || m.name.toLowerCase().includes(q) || m.players.some(p => p.toLowerCase().includes(q))))
+  const hit = all.filter(m => (!map || m.map === map) && (!fullOnly || (coverage(m) || {}).full) && (!q || (m.map || '').toLowerCase().includes(q) || mapName(m.map).toLowerCase().includes(q) || (m.id || m.name).toLowerCase().includes(q) || m.name.toLowerCase().includes(q) || m.players.some(p => p.toLowerCase().includes(q))))
   const cnt = {}; for (const m of all) cnt[m.map] = (cnt[m.map] || 0) + 1
   $('maps').innerHTML = [['', '全部'], ...Object.entries(cnt).sort((a, b) => b[1] - a[1]).map(([k]) => [k, mapName(k)])].map(([k, t]) => `<button class="sm" data-map="${esc(k)}" aria-pressed="${k === map}">${esc(t)}</button>`).join('')
   $('sum').textContent = `${hit.length} 场`
@@ -25,5 +25,6 @@ async function load () {
 }
 $('q').oninput = () => { shown = 60; render() }
 $('maps').onclick = (e) => { const b = e.target.closest('button'); if (b) { map = b.dataset.map; shown = 60; render() } }
+$('full').onclick = () => { fullOnly = !fullOnly; $('full').setAttribute('aria-pressed', fullOnly); shown = 60; render() }
 $('more').onclick = () => { shown += 60; render() }
 load(); setInterval(() => { if (!document.hidden) load() }, 120000)

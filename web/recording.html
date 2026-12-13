@@ -36,7 +36,7 @@ async function load () {
   const fin = ((m.result && m.result.score) || '').match(/CT (\d+) : T (\d+)/) // official final score
   const ct = fin ? +fin[1] : rounds.filter(r => TEAMS[r.winner] === 'ct').length
   const t = fin ? +fin[2] : rounds.filter(r => TEAMS[r.winner] === 't').length
-  const RS = { elimination: '全歼', bomb_defused: '拆弹', bomb_exploded: '爆炸', time: '时间到', timeout: '时间到' }
+  const RS = { elimination: '全歼', bomb_defused: '拆弹', bomb_exploded: '爆炸', time_up: '时间到', time: '时间到', timeout: '时间到' }
   const chat = (m.chat || []).filter(c => c.from) // older files also kept server broadcasts
   setHtml('page', `
   <section class="glass card" style="margin-bottom:18px">
@@ -54,7 +54,7 @@ async function load () {
     <div class="col">
       ${m.result && Object.keys(m.result.teams || {}).length ? `<section class="glass card"><h2>比赛数据统计</h2>${stats(m.result.teams)}</section>` : ''}
       <section class="glass card"><h2>回合 <span class="sub">${rounds.length}</span></h2>
-        ${rounds.length ? `<div class="rounds">${rounds.map((r, i) => `<div class="rd ${TEAMS[r.winner] || ''}" title="${esc(r.time)} · ${esc(r.winner)} 获胜（${esc(r.reason)}）">${i + 1}<small>${esc(RS[r.reason] || r.reason)}</small></div>`).join('')}</div>` : '<div class="empty">没有录到回合结果</div>'}
+        ${rounds.length ? `<div class="rounds">${rounds.map((r, i) => `<div class="rd ${TEAMS[r.winner] || ''}" title="${esc(r.time || '')} ${r.winner ? esc(r.winner) + ' 获胜' : ''}${r.reason ? `（${esc(r.reason)}）` : ''}">${r.n || i + 1}<small>${esc(RS[r.reason] || r.reason || '')}</small></div>`).join('')}</div>` : '<div class="empty">没有录到回合结果</div>'}
       </section>
       <section class="glass card"><h2>聊天 <span class="sub">${chat.length}</span></h2>
         <div class="chat">${chat.length ? chat.map(c => `<div class="ln"><span class="ts">${esc((c.time || '').slice(11))}</span>${c.from ? `<b>${esc(c.from)}</b>  ` : ''}<span class="${c.from ? '' : 'hint'}">${esc(c.text)}</span></div>`).join('') : '<div class="empty">没有聊天</div>'}</div>

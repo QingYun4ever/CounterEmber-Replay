@@ -5,11 +5,13 @@
 const fs = require('fs')
 const path = require('path')
 const time = require('./time')
+const hud = require('./hud')
 
 // Lines that are not match chat.
 const NOISE = [/^=== 活跃对局/, /^[0-9a-f-]{36}\s/, /\[喊话\]/, /»»»\s*\[/, /^Unknown or incomplete command/, /<--\[HERE\]/, /^(已加入对局旁观|无法加入该对局)/, /^▬+$/]
 const CORPSE = /^CEBody/ // corpses are fake players in the tab list
 const ROUND = /^回合结束！(.+?)\s*获胜（(.+?)）/
+const REASON = { elimination: '全歼', bomb_defused: '拆弹', bomb_exploded: '爆炸', time_up: '时间到', time: '时间到', timeout: '时间到' }
 const OVER = /^比赛结束！(?:(.+?)\s*赢得比赛|(双方平局))/
 const STATS_URL = /^本局战绩\s*»\s*(\S+)/
 const TEAM = /^(恐怖分子|反恐精英)$/
@@ -25,9 +27,65 @@ class MatchLog {
     this.timer.unref()
     // player chat gets its sender (the server's chat type shows only the content); only system lines are parsed
     bot.on('message', (m, pos, sender) => {
-      if (pos === 'game_info') return
+      if (pos === 'game_info') return this._countdown(m.toString())
       if (pos === 'chat') { const p = Object.values(bot.players).find(x => x.uuid === sender); this._chat(m.toString(), p ? p.username : '?') } else this._chat(m.toString())
     })
+    this.hud = null // last score on the HUD in this stay: { ct, t }
+    this._start = null // where the current round began: { ms, pos }
+    this._roundAt = 0
+    bot._client.on('boss_bar', (p) => { if (p.title && this.cur && this.matches.location === 'match') { const s = hud.score(p.title); if (s) this._hud(s) } })
+  }
+
+  // --- rounds: the HUD score and the "回合结束" line report the same end within 2 s, in any order; either may be missing ---
+
+  _pos () {
+    const e = this.bot.entity
+    if (!e || !e.position) return null
+    const deg = (r) => r * 180 / Math.PI
+    const yaw = ((180 - deg(e.yaw)) % 360 + 360) % 360 // mineflayer -> vanilla angles
+    const r = (v) => Math.round(v * 100) / 100
+    return { x: r(e.position.x), y: r(e.position.y), z: r(e.position.z), yaw: r(yaw > 180 ? yaw - 360 : yaw), pitch: r(-deg(e.pitch)) }
+  }
+
+  _setStart () {
+    const ms = this._off()
+    if (ms != null && this.matches.location === 'match') this._start = { ms, pos: this._pos() }
+  }
+
+  _countdown (text) {
+    const n = hud.countdown(text)
+    if (n == null || !this.cur) return
+    clearTimeout(this._ct)
+    this._ct = setTimeout(() => this._setStart(), n * 1000)
+  }
+
+  _hud (s) {
+    const was = this.hud
+    this.hud = s
+    if (!was) { if (!this._start) this._setStart(); return } // just came in
+    if (s.ct + s.t === was.ct + was.t + 1) this._round({ n: s.ct + s.t, winner: hud.winner(was, s), reason: null })
+  }
+
+  _round ({ n, winner, reason }) {
+    const e = this.cur; const l = e.rounds[e.rounds.length - 1]
+    if (l && Date.now() - this._roundAt < 6000) { // the other report of the same round
+      l.n = n ?? l.n; l.winner = l.winner || winner; l.reason = l.reason || reason
+    } else {
+      this._roundAt = Date.now()
+      e.rounds.push({ time: time.fmtSec(), offsetMs: this._off(), startMs: this._start ? this._start.ms : null, n: n ?? (this.hud ? this.hud.ct + this.hud.t + 1 : null), winner, reason })
+      this._mk = this._start && this._start.pos ? this.rec.viewerMark(this._start.ms, '', this._start.pos) : null
+      this._start = null
+      this._setStart() // until the countdown gives the real one
+    }
+    const r = e.rounds[e.rounds.length - 1]
+    if (this._mk) this._mk.name = `${r.n ? `第 ${r.n} 回合` : '回合'}${r.winner ? ` · ${r.winner === '反恐精英' ? 'CT' : 'T'} 胜` : ''}${REASON[r.reason] ? `（${REASON[r.reason]}）` : ''}`
+    const h = this.hud
+    if (h && !e.endMark && h.ct + h.t === r.n && (Math.max(h.ct, h.t) >= 13 || (h.ct === 12 && h.t === 12))) {
+      e.endMark = true
+      const pos = this._pos(); const ms = this._off()
+      if (pos && ms != null) this.rec.viewerMark(ms, `比赛结束 · CT ${h.ct} : T ${h.t}`, pos)
+    }
+    this._save()
   }
 
   // matches 'joined': first join of a match creates the entry, a re-join adds a stay
@@ -43,6 +101,7 @@ class MatchLog {
       }
     }
     this.cur.stays.push({ joinedAt: Date.now(), leftAt: null, reason: null })
+    this.hud = null; this._start = null; clearTimeout(this._ct)
   }
 
   // 7 s later and still spectating: the recording is kept; attach the entry to its file
@@ -96,7 +155,7 @@ class MatchLog {
     return false
   }
 
-  _off () { return this.cur && this.cur.file && this.rec.file === this.cur.file && this.rec.recording ? this.rec._now() : null }
+  _off () { return this.cur ? this.rec.offset(this.cur.id) : null }
 
   _sample () {
     const e = this.cur
@@ -123,7 +182,7 @@ class MatchLog {
       const t = raw.trim().replace(/^\|\s*/, '')
       if (!t || NOISE.some(re => re.test(t))) continue
       let m
-      if ((m = t.match(ROUND))) { e.rounds.push({ time: time.fmtSec(), offsetMs: this._off(), winner: m[1], reason: m[2] }); changed = true; continue }
+      if ((m = t.match(ROUND))) { this._round({ n: null, winner: m[1], reason: m[2] }); continue }
       if (t === '比赛数据统计') { e.result = e.result || { winner: null, teams: {} }; continue }
       if ((m = t.match(TEAM)) && e.result) { team = m[1]; e.result.teams[team] = []; continue }
       if ((m = t.match(ROW)) && e.result && team) {
@@ -186,8 +245,8 @@ class MatchLog {
   info () {
     const e = this.cur
     if (!e) return null
-    const score = { CT: 0, T: 0 }
-    for (const r of e.rounds) { if (r.winner === '反恐精英') score.CT++; else if (r.winner === '恐怖分子') score.T++ }
+    const score = { CT: this.hud ? this.hud.ct : 0, T: this.hud ? this.hud.t : 0 }
+    if (!this.hud) for (const r of e.rounds) { if (r.winner === '反恐精英') score.CT++; else if (r.winner === '恐怖分子') score.T++ }
     return { id: e.id, map: e.map, mode: e.mode, rounds: e.rounds.length, score, lastRound: e.rounds[e.rounds.length - 1] || null, stays: e.stays.length, players: Object.keys(e.players).length, since: e.firstJoinAt, file: e.file ? path.basename(e.file) : null }
   }
 }

@@ -72,7 +72,7 @@ function describe (name, hidden) {
   if (hidden.includes(name) || !m || !m.end || !c || !c.ok || c.mtime !== st.mtimeMs || c.durationMs < P.minSec * 1000) return null
   const r = m.result || {}
   return { size: st.size, recMs: c.durationMs, id: m.id, mode: m.mode, map: m.map, start: m.start, end: m.end, winner: r.winner || null, score: r.score || null,
-    rounds: (m.rounds || []).map(x => ({ w: x.winner, r: x.reason })), 
+    rounds: (m.rounds || []).filter(x => x.offsetMs >= 10000).map(x => ({ w: x.winner, r: x.reason, n: x.n })), // (one that ended as we came in is not on the recording)
     players: Object.values(r.teams || {}).flat().map(x => x.name), // (m.players also has people who were only in the lobby)
     teams: Object.fromEntries(Object.entries(r.teams || {}).map(([t, l]) => [t, l.map(({ name, mvp, k, d, a, adr, kast, rating }) => ({ name, mvp, k, d, a, adr, kast, rating }))])) }
 }

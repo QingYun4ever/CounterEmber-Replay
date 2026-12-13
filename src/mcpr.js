@@ -1,7 +1,12 @@
 'use strict'
-// markers.json stays [] (the only form verified to open in ReplayMod); REPLAY_MARKERS=1 enables the unverified format below.
-// ReplayMod (replaystudio AbstractReplayFile.getMarkers) wants {realTimestamp, value:{name, position:{x,y,z,yaw,pitch,roll}}}
-const markerJson = (name, t) => ({ realTimestamp: t, value: { name, position: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 } } })
+// markers.json, as ReplayMod reads it (replaystudio AbstractReplayFile.getMarkers): [{realTimestamp, value: {name, position:
+// {x,y,z,yaw,pitch,roll}}}]; a missing or null number there is an exception and the replay does not open. Clicking a marker
+// also moves the camera to its position (GuiMarkerTimeline), so only markers with a real position are written.
+const markerJson = (list) => {
+  const ok = (list || []).filter(m => m.pos && [m.t, m.pos.x, m.pos.y, m.pos.z, m.pos.yaw, m.pos.pitch].every(Number.isFinite))
+  const json = JSON.stringify(ok.map(m => ({ realTimestamp: Math.max(0, Math.round(m.t)), value: { name: String(m.name), position: { x: m.pos.x, y: m.pos.y, z: m.pos.z, yaw: m.pos.yaw, pitch: m.pos.pitch, roll: 0 } } })))
+  return json.replace(/[\u0080-\uffff]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')) // read with the platform's default charset
+}
 // ReplayMod .mcpr writer: zip { recording.tmcpr, metaData.json, ... }
 // recording.tmcpr = repeated [int32BE timeMs][int32BE len][packetId varint + payload]
 //
@@ -36,7 +41,7 @@ class McprWriter {
     this.files = [] // extra { name, file } entries (resource packs)
     this.packIndex = {}
     for (const p of (resume && resume.packs) || []) { this.packIndex[p.requestId] = p.sha1; if (p.file) this.files.push({ name: `resourcepack/${p.sha1}.zip`, file: p.file }) }
-    this.markers = [] // [{ t (ms), name }]
+    this.markers = [] // [{ t (ms), name, pos }] (without pos: only in our own logs)
     this.keep = !!resume // a resumed file is a confirmed game
     this.resume = null // set by the recorder: what the next run needs to continue this file
     this.saveState()
@@ -79,8 +84,7 @@ class McprWriter {
       this.out.end(() => {
         if (this.error) return reject(this.error) // keep the .part for recovery
         const meta = { ...this.meta, duration: this.lastTime }
-        const markers = process.env.REPLAY_MARKERS === '1' ? this.markers.map(m => markerJson(m.name, m.t)) : []
-        writeZip(this.file, { tmcpr: this.tmp, crc: this.crc, meta, markers, packIndex: this.packIndex, packs: this.files })
+        writeZip(this.file, { tmcpr: this.tmp, crc: this.crc, meta, markers: this.markers, packIndex: this.packIndex, packs: this.files })
           .then(() => { fs.unlink(this.tmp, () => {}); fs.unlink(this.stateFile, () => {}); resolve(this.file) }, reject)
       })
     })
@@ -94,7 +98,7 @@ function writeZip (file, { tmcpr, crc, meta, markers = [], packIndex = {}, packs
     if (Buffer.isBuffer(tmcpr)) zip.addBuffer(tmcpr, 'recording.tmcpr'); else zip.addFile(tmcpr, 'recording.tmcpr')
     zip.addBuffer(Buffer.from(String(crc >>> 0)), 'recording.tmcpr.crc32')
     zip.addBuffer(Buffer.from('{"requiredMods":[]}'), 'mods.json')
-    zip.addBuffer(Buffer.from(JSON.stringify(markers)), 'markers.json')
+    zip.addBuffer(Buffer.from(markerJson(markers)), 'markers.json')
     const ok = packs.filter(p => p.file && fs.existsSync(p.file))
     if (ok.length) {
       zip.addBuffer(Buffer.from(JSON.stringify(packIndex)), 'resourcepack/index.json')
@@ -161,9 +165,9 @@ async function recoverPart (part, defaults = {}) {
   const meta = (st && st.meta) || { singleplayer: false, serverName: defaults.serverName, customServerName: defaults.serverName, date: fs.statSync(part).mtimeMs - last, mcversion: defaults.version, fileFormat: 'MCPR', fileFormatVersion: 14, protocol: defaults.protocol, generator: 'mc-replay-bot (recovered)', selfId: -1, players: [] }
   const packs = st ? st.packs.map(p => ({ name: `resourcepack/${p.sha1}.zip`, file: p.file })) : []
   const packIndex = st ? Object.fromEntries(st.packs.map(p => [p.requestId, p.sha1])) : {}
-  await writeZip(file, { tmcpr: data, crc: zlib.crc32(data), meta: { ...meta, duration: last }, packIndex, packs })
+  await writeZip(file, { tmcpr: data, crc: zlib.crc32(data), meta: { ...meta, duration: last }, markers: (st && st.resume && st.resume.markers) || [], packIndex, packs })
   fs.unlinkSync(part); try { fs.unlinkSync(part + '.json') } catch (_) {}
   return { file, packets: n, durationMs: last, cut: buf.length - i, packs: packs.length, hadState: !!st }
 }
 
-module.exports = { McprWriter, recoverPart, writeZip, scanPart }
+module.exports = { McprWriter, recoverPart, writeZip, scanPart, markerJson }

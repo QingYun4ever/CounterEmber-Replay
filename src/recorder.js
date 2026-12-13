@@ -246,6 +246,12 @@ class Recorder extends EventEmitter {
 
   mark (name) { this.markers.push({ t: this._now(), name }); return this.markers.length }
 
+  // matchlog.js: a marker for the viewer (pos = where the camera was). Returned so that its name can still be completed.
+  viewerMark (t, name, pos) { const m = { t, name, pos }; this.markers.push(m); return m }
+
+  // time in the file of match `id`, frozen while we are in the lobby; null when that match is not being recorded
+  offset (id) { return this.writer && this.matchId === id ? (this.paused ? this.paused.at - this.t0 - this.pausedTotal : this._now()) : null }
+
   // ---- one file per match (game, not round) ----
   // The server sends spectators back to the lobby now and then during a match (half time, team changes...). The file
   // stays open while we are out: nothing is written, and when we come back the gap is cut out of the timeline and
