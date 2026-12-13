@@ -41,7 +41,7 @@ function index () {
   items = next; stamp = s
   listJson = JSON.stringify([...items.values()].sort((a, b) => a.name < b.name ? 1 : -1).map(m => ({
     name: m.name, size: m.size, available: m.available, r2: m.r2, recMs: m.recMs, map: m.map, mode: m.mode, start: m.start, end: m.end,
-    winner: m.winner, score: m.score, rounds: m.rounds.map(r => r.w), players: m.players
+    winner: m.winner, score: m.score, aborted: m.aborted, rounds: m.rounds.map(r => r.w), players: m.players
   })))
   return items
 }

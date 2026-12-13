@@ -6,6 +6,7 @@
 // and the match was lost (several times a round, 2026-12). So we only teleport to players whose entity spawned in our
 // current world since we arrived (`here`). Entities from the previous world stay in bot.entities after a respawn and
 // do not count.
+const { ABORTED } = require('./hud')
 class Camera {
   constructor (bot, log = console.log) {
     this.bot = bot
@@ -34,7 +35,7 @@ class Camera {
       const t = m.toString()
       const j = t.match(/^\|?\s*(\S+) 加入了大厅/)
       if (j) this.here.delete(j[1])
-      if (/^(回合结束|比赛结束)！/.test(t)) this.roundEndAt = Date.now()
+      if (/^(回合结束|比赛结束)！/.test(t) || ABORTED.test(t)) this.roundEndAt = Date.now()
     })
   }
 

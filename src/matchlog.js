@@ -27,12 +27,13 @@ class MatchLog {
     this.timer.unref()
     // player chat gets its sender (the server's chat type shows only the content); only system lines are parsed
     bot.on('message', (m, pos, sender) => {
-      if (pos === 'game_info') return this._countdown(m.toString())
+      if (pos === 'game_info') return
       if (pos === 'chat') { const p = Object.values(bot.players).find(x => x.uuid === sender); this._chat(m.toString(), p ? p.username : '?') } else this._chat(m.toString())
     })
     this.hud = null // last score on the HUD in this stay: { ct, t }
     this._start = null // where the current round began: { ms, pos }
     this._roundAt = 0
+    bot._client.on('action_bar', (p) => { if (this.cur) this._countdown(hud.strings(p.text).join('')) }) // (mineflayer has no event for this packet)
     bot._client.on('boss_bar', (p) => { if (p.title && this.cur && this.matches.location === 'match') { const s = hud.score(p.title); if (s) this._hud(s) } })
   }
 
@@ -67,7 +68,8 @@ class MatchLog {
   _hud (s) {
     const was = this.hud
     this.hud = s
-    if (!was) { if (!this._start) this._setStart(); return } // just came in
+    if (!this._start) this._setStart() // just came in
+    if (!was) return
     if (s.ct + s.t === was.ct + was.t + 1) this._round({ n: s.ct + s.t, winner: hud.winner(was, s), reason: null })
   }
 
@@ -83,14 +85,18 @@ class MatchLog {
       this._setStart() // until the countdown gives the real one
     }
     const r = e.rounds[e.rounds.length - 1]
+    if (!r.winner) r.winner = null
     if (this._mk) this._mk.name = `${r.n ? `第 ${r.n} 回合` : '回合'}${r.winner ? ` · ${r.winner === '反恐精英' ? 'CT' : 'T'} 胜` : ''}${REASON[r.reason] ? `（${REASON[r.reason]}）` : ''}`
     const h = this.hud
-    if (h && !e.endMark && h.ct + h.t === r.n && (Math.max(h.ct, h.t) >= 13 || (h.ct === 12 && h.t === 12))) {
-      e.endMark = true
-      const pos = this._pos(); const ms = this._off()
-      if (pos && ms != null) this.rec.viewerMark(ms, `比赛结束 · CT ${h.ct} : T ${h.t}`, pos)
-    }
+    if (h && h.ct + h.t === r.n && (Math.max(h.ct, h.t) >= 13 || (h.ct === 12 && h.t === 12))) this._endMark('比赛结束')
     this._save()
+  }
+
+  _endMark (text) {
+    const e = this.cur; const h = this.hud; const pos = this._pos(); const ms = this._off()
+    if (e.endMark || !pos || ms == null) return
+    e.endMark = true
+    this.rec.viewerMark(ms, text + (h ? ` · CT ${h.ct} : T ${h.t}` : ''), pos)
   }
 
   // matches 'joined': first join of a match creates the entry, a re-join adds a stay
@@ -196,6 +202,11 @@ class MatchLog {
         continue
       }
       if ((m = t.match(OVER))) { e.result = e.result || { winner: null, teams: {} }; e.result.winner = m[2] ? '平局' : m[1]; changed = true; continue }
+      if (hud.ABORTED.test(t)) { // the official site has no record of such a game: the score is the HUD's
+        e.result = { winner: null, teams: {}, ...e.result, aborted: true }
+        if (this.hud) e.result.score = `CT ${this.hud.ct} : T ${this.hud.t}`
+        this._endMark('比赛提前结束'); changed = true; continue
+      }
       if ((m = t.match(STATS_URL))) { e.statsUrl = m[1]; changed = true; continue }
       // anything else is a server broadcast (ads, anti-cheat kicks, account warnings): not match chat
     }
@@ -207,7 +218,7 @@ class MatchLog {
   // A finished game whose end the bot did not see (sent to the lobby at that moment, restarted, ...): take winner,
   // final score and player stats from the official site (imc.re) and rewrite the entry's sidecar.
   async fillFromOfficial (e) {
-    if (!e || !e.file || (e.result && e.result.winner && e.result.score)) return
+    if (!e || !e.file || (e.result && (e.result.aborted || (e.result.winner && e.result.score)))) return
     const stats = require('./imcstats')
     for (const wait of [10000, 30000, 90000]) {
       await new Promise(r => setTimeout(r, wait))

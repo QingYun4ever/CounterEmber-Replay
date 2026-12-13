@@ -6,6 +6,7 @@
 // once a minute, and only on ce-1.
 const EventEmitter = require('events')
 const https = require('https')
+const { ABORTED } = require('./hud')
 
 function fetchLive (timeoutMs = 6000) {
   return new Promise((resolve, reject) => {
@@ -88,7 +89,7 @@ class Matches extends EventEmitter {
     const hdr = text.match(/===\s*活跃对局:\s*(\d+)\s*===/)
     if (hdr && +hdr[1] === 0 && this._waiters.length) { this._batch.clear(); this._commit(); return }
     // game over: the scoreboard and the stats link follow within a second, then the server sends everyone back
-    if (this.following && /^比赛结束！/.test(text)) { const id = this.following; setTimeout(() => { if (this.following === id) this._ended('game over') }, 8000) }
+    if (this.following && (/^比赛结束！/.test(text) || ABORTED.test(text))) { const id = this.following; const why = ABORTED.test(text) ? 'game aborted (too few players)' : 'game over'; setTimeout(() => { if (this.following === id) this._ended(why) }, 8000) }
     const found = Matches.parse(text)
     if (!found.length) return
     for (const f of found) this._batch.set(f.id, f)
@@ -224,7 +225,7 @@ class Matches extends EventEmitter {
     const fol = this.following && this.list.find(m => m.id === this.following)
     let next = fol && free(fol) ? fol : null
     this.waiting = null
-    if (!fol) {
+    if (!this.following) { // (missing from one list does not mean over: _commit decides that)
       const open = this.list.filter(free).sort((a, b) => (a.round ?? 0) - (b.round ?? 0) || (b.ct + b.t) - (a.ct + a.t)) // (the in-game list has no rounds)
       next = open.find(m => !this.maxJoinRound || (m.round ?? 0) <= this.maxJoinRound) || null
       if (!next && open.length && !this.current) this.waiting = { games: open.length, round: open[0].round }

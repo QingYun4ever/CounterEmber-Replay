@@ -20,4 +20,5 @@ function winner (a, b) {
 }
 // action bar during the buy phase -> seconds until the round starts, or null
 const countdown = (text) => { const m = String(text).match(/战斗将在 (\d+) 秒后开始/); return m ? +m[1] : null }
-module.exports = { score, winner, countdown, strings }
+const ABORTED = /^一方队伍人数不足，比赛已结束/ // too few players left: the game is over without a result
+module.exports = { ABORTED, score, winner, countdown, strings }

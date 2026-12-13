@@ -29,7 +29,7 @@ function coverage (m) {
 }
 const covTag = (m) => { const c = coverage(m); return c ? `<span class="tag ${c.full ? 'ok' : 'warn'}" title="${c.full ? '录到九成以上的回合' : '中途进场或中断，只录到一部分回合'}">${c.full ? '完整' : '部分'}</span>` : '' }
 const covText = (m) => { const c = coverage(m); return c ? `录到 ${c.got} / ${c.total} 回合` : `录到 ${m.rounds.length} 个回合` }
-const result = (m) => m.winner === '平局' ? '<span class="tag">平局</span>' : m.winner ? `<span class="tag ${TEAMS[m.winner] || ''}">${esc(m.winner)}胜</span>` : '<span class="tag">结果未知</span>'
+const result = (m) => m.aborted ? '<span class="tag" title="一方队伍人数不足，服务器提前结束了比赛">提前结束</span>' : m.winner === '平局' ? '<span class="tag">平局</span>' : m.winner ? `<span class="tag ${TEAMS[m.winner] || ''}">${esc(m.winner)}胜</span>` : '<span class="tag">结果未知</span>'
 
 // notice on entering, once per browser (bump the key when the text changes); the footer always says it too
 const NOTICE = 'notice-1'

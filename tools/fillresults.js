@@ -12,7 +12,7 @@ const T = { CT: '反恐精英', T: '恐怖分子' }
     const p = path.join(dir, f)
     const j = JSON.parse(fs.readFileSync(p, 'utf8'))
     const m = j.match
-    if (!m || !m.id || (m.result && m.result.winner && m.result.score)) continue
+    if (!m || !m.id || (m.result && (m.result.aborted || (m.result.winner && m.result.score)))) continue
     let o = null
     try { o = await stats.match(m.id) } catch (e) { console.log(f, 'error', e.message); continue }
     if (!o || o.error || o.live) { console.log(f, 'not available', o && (o.error || 'live')); continue }
