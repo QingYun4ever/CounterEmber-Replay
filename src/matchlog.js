@@ -49,7 +49,12 @@ class MatchLog {
 
   _setStart () {
     const ms = this._off()
-    if (ms != null && this.matches.location === 'match') this._start = { ms, pos: this._pos() }
+    if (ms == null || this.matches.location !== 'match') return
+    const start = this._start = { ms, pos: this._pos() }
+    // just came in: we are still where the server dropped us, outside the map; take the place of the first player the
+    // camera goes to (tour starts after 8 s). The marker shares this pos object, so it is corrected too.
+    const e = this.cur; const stay = e.stays[e.stays.length - 1]; const wait = 12000 - (Date.now() - stay.joinedAt)
+    if (wait > 0 && start.pos) setTimeout(() => { if (this.cur === e && !stay.leftAt) Object.assign(start.pos, this._pos()) }, wait)
   }
 
   _countdown (text) {
