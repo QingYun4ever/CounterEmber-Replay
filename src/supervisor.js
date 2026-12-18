@@ -18,6 +18,9 @@ function run () {
     if (code === 3) { // banned: wait until the ban is over (+2 min) instead of knocking every few minutes
       let until = Date.now() + 3600000
       try { until = JSON.parse(require('fs').readFileSync(require('path').join(logsDir, 'ban.json'), 'utf8')).until || until } catch (_) {}
+      // banned again within minutes of logging in (2026-12-18: 14 bans in 9 h, one per retry): every retry is one more ban
+      // on the account. Stop and leave it to a person.
+      if (Date.now() - started < 10 * 60000) { console.log('[supervisor] banned again right after logging in: not retrying. Start the service by hand once it is sorted out.'); process.exit(0) }
       const wait = Math.max(15 * 60000, until - Date.now() + 120000)
       console.log(`[supervisor] account banned until ${new Date(until).toISOString()}; next try in ${Math.round(wait / 60000)} min`)
       fails = 0
