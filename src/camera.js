@@ -1,12 +1,21 @@
 'use strict'
-// Spectator "director": teleport the recording bot next to players so their entities stream in,
-// and cycle so every player gets refreshed regularly.
+// Spectator camera. Default: a fixed station high above the middle of the map (`station`). Players' clients show our name
+// tag where we are, so a camera that sits on players (the old `tour`) told their opponents where they were (reported
+// 2026-12-18, 1v1 games). The server sends players within ~64 blocks (view distance 4); maps are about 90 x 95 around
+// the middle, so the middle sees 98-100% of all player positions (measured on recordings; inferno 77-96%).
+// `tour` (teleport from player to player) is still there as a manual command.
 // The tab list holds everyone on ce-1 (lobby and other matches too), and a spectator teleport to a player in another
 // world takes us into that world: teleporting to a lobby player put us in the lobby, where the server made us survival
 // and the match was lost (several times a round, 2026-12). So we only teleport to players whose entity spawned in our
 // current world since we arrived (`here`). Entities from the previous world stay in bot.entities after a respawn and
 // do not count.
 const { ABORTED } = require('./hud')
+// map -> middle of where players were (1st..99th percentile of positions in our recordings) and a height above it
+const STATIONS = {
+  anubis: [1, -4, 30], dust2: [-3, 3, 33], infernonew: [0, 0, 16], inferno: [4, 32, 35], vertigo: [0, 10, 24], mirage: [-1, 1, 60],
+  nuke: [-17, 0, 31], cache: [5, 10, 60], dust3: [5, 0, 28], swyly: [-22, 13, 44], ygyj: [-3, -1, 30], tuscan: [-10, 0, 44]
+}
+const DEFAULT_STATION = [0, 0, 40] // a map not seen yet: they are all built around 0,0
 class Camera {
   constructor (bot, log = console.log) {
     this.bot = bot
@@ -83,17 +92,14 @@ class Camera {
 
   // Move in a straight line with raw position packets (spectators are not movement-checked in vanilla;
   // plugins may differ, so speed is configurable). bps = blocks per second.
-  async fly (x, y, z, bps = 40) {
-    const bot = this.bot
-    const step = bps / 20
-    const p = bot.entity.position
-    for (;;) {
+  async fly (x, y, z, bps = 10) {
+    const p = this.bot.entity.position
+    for (;;) { // (the physics loop sends the position: writing it here as well doubled the packet rate)
       const dx = x - p.x; const dy = y - p.y; const dz = z - p.z
       const d = Math.hypot(dx, dy, dz)
       if (d < 0.01) return
-      const k = Math.min(1, step / d)
+      const k = Math.min(1, bps / 20 / d)
       p.set(p.x + dx * k, p.y + dy * k, p.z + dz * k)
-      bot._client.write('position', { x: p.x, y: p.y, z: p.z, flags: { onGround: false, hasHorizontalCollision: false } })
       await new Promise(r => setTimeout(r, 50))
     }
   }
@@ -140,7 +146,29 @@ class Camera {
     return 'tour started'
   }
 
+  // Fly to the map's station and stay there (at most `bps` blocks/s; only the position changes, mineflayer's physics loop
+  // sends it once per tick). The server may move us (forcedMove): we fly back. Ends with stopTour().
+  station (map, bps = 10) {
+    this.stopTour()
+    const [x, z, y] = STATIONS[map] || DEFAULT_STATION
+    const target = { x: x + 0.5, y, z: z + 0.5 }
+    const bot = this.bot
+    this.tourInfo = { running: true, station: { map, ...target }, target: null }
+    const iv = setInterval(() => {
+      const e = bot.entity
+      if (!bot.game || bot.game.gameMode !== 'spectator' || !e || !e.position) return
+      const p = e.position; const dx = target.x - p.x; const dy = target.y - p.y; const dz = target.z - p.z; const d = Math.hypot(dx, dy, dz)
+      e.pitch = -1.0; e.yaw = 0 // looking down at the map (mineflayer angles)
+      if (d < 0.05) return
+      const k = Math.min(1, bps / 20 / d)
+      p.set(p.x + dx * k, p.y + dy * k, p.z + dz * k)
+    }, 50)
+    this.timer = { stop: () => { clearInterval(iv); this.tourInfo.running = false; this.tourInfo.station = null } }
+    this.log(`[camera] station ${map || '?'} at ${target.x} ${target.y} ${target.z}`)
+    return 'station'
+  }
+
   stopTour () { if (this.timer) { this.timer.stop(); this.timer = null; return 'tour stopped' } return 'no tour running' }
 }
 
-module.exports = { Camera }
+module.exports = { Camera, STATIONS }

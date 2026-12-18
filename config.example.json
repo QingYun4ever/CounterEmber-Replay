@@ -41,6 +41,7 @@
     "modes": ["bomb_defusal"],
     "tourTeamPrefix": "ember_",
     "autoTour": true,
+    "camera": "station",
     "tourDwellMs": 1200
   },
   "autoFlow": false,

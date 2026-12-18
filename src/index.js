@@ -20,7 +20,8 @@ const bot = mineflayer.createBot({
   host: cfg.host, port: cfg.port, version: cfg.version, username: cfg.username,
   auth: 'microsoft', profilesFolder: cfg.profilesFolder,
   onMsaCode: (c) => console.log(`[auth] open ${c.verification_uri} and enter code ${c.user_code}`),
-  brand: 'vanilla', viewDistance: cfg.viewDistance || 32, connectTimeout: 20000, checkTimeoutInterval: 120000, hideErrors: false
+  brand: 'vanilla', viewDistance: cfg.viewDistance || 32, connectTimeout: 20000, checkTimeoutInterval: 120000, hideErrors: false,
+  maxCatchupTicks: 1 // after a stall mineflayer sent up to 4 movement packets at once: the anticheat's timer check flagged it
 })
 // All chat goes through one queue (3 s server rule, per-minute cap, mute detection); commands pass straight through.
 // bot.chat(text, prio): console 3 > LLM reply 2 > greeting / result 1 > emoticon 0
@@ -151,7 +152,9 @@ matches.on('joined', (id) => {
     rec.confirm() // the recorder also confirms by itself after 7 s in the match world
     matchlog.bind()
   }, 7000)
-  if (autoTour) setTimeout(() => { if (matches.current === id && matches.location === 'match' && !camera.tourInfo.running) camera.tour({ dwellMs: tourDwell, teamPrefix: mcfg.tourTeamPrefix ?? 'ember_' }) }, 8000)
+  // the camera: a station above the map (default), or the old player-to-player tour (shows opponents where players are)
+  if (autoTour && mcfg.camera === 'tour') setTimeout(() => { if (matches.current === id && matches.location === 'match' && !camera.tourInfo.running) camera.tour({ dwellMs: tourDwell, teamPrefix: mcfg.tourTeamPrefix ?? 'ember_' }) }, 8000)
+  else if (autoTour) setTimeout(() => { if (matches.current === id && matches.location === 'match' && !camera.tourInfo.running) camera.station(matchlog.cur ? matchlog.cur.map : m.map) }, 3000)
 })
 matches.on('left', (why) => {
   camera.stopTour()

@@ -36,7 +36,9 @@ camera stats
 - **对局**: the parsed `/ce game list`, a refresh button, a polling toggle (+ interval), and a Join button per match. With
   "自动加入第 0 个" on (default) the bot joins match 0 whenever it is not in one; if you pick a match by hand it stays there
   until that match disappears from two consecutive lists (or you switch servers), then falls back to match 0.
-- **摄像机**: start/stop the tour (teleports to one player after another so every player entity keeps streaming into the
+- **摄像机**: by default the camera flies to a fixed station high above the middle of the map (`src/camera.js` STATIONS) and
+  stays there: players' clients show the bot's name tag where it is, so a camera that sits on players gave their position away.
+  `matches.camera: "tour"` brings back the old behaviour. Manual: start/stop the tour (teleports to one player after another so every player entity keeps streaming into the
   recording), dwell time, "auto tour after joining a match", the roster with per-player `tp`. Players the server will not
   teleport to (other match / other world) are put on a 20 s cooldown and shown greyed out. The tour only goes to players
   whose entity spawned in our current world: the tab list also holds lobby players, and a spectator teleport to one of
